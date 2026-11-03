@@ -18,10 +18,8 @@ class SendPersonalizedPushJob implements ShouldQueue
 
     protected $user;
 
-    // Optional: If OpenAI fails, retry this job 3 times before giving up
-    public $tries = 3; 
-    
-    // Optional: Wait 10 seconds between retries
+    public $tries = 3;
+
     public $backoff = 10;
 
     public function __construct(User $user)

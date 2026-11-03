@@ -1,6 +1,6 @@
 <?php
 
-// Push / in-app notification text. Pools are used only when the AI cannot write a personal message.
+// Push / in-app notification text. Fixed copy for scheduled push notifications (no AI involved).
 return [
     'reminder_title' => 'रउआ के सत्र 30 मिनट में शुरू होई ⏰',
     'reminder_body' => 'रउआ के सत्र :time बजे शुरू होई। जुड़े खातिर ऐप खोलीं।',

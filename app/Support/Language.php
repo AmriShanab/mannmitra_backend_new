@@ -11,10 +11,10 @@ use Illuminate\Support\Facades\Lang;
  * 'be' and Bhojpuri is 'bh' (the ISO codes 'bn' and 'bho' are accepted and mapped).
  *
  * Three kinds of server text:
- *  - AI-written text (chat replies, journals, push messages): the model is told the user's
+ *  - AI-written text (chat replies, journals): the model is told the user's
  *    language, so every language is covered ({@see promptName}).
- *  - Short fixed messages (welcome, limits, payment, fallbacks): Laravel translation files in
- *    lang/<code>/ for every language ({@see text}).
+ *  - Short fixed messages (welcome, limits, payment, fallbacks, push notifications): Laravel
+ *    translation files in lang/<code>/ for every language ({@see text}, {@see lines}).
  *  - Long fixed exercise scripts: written in English and Hinglish only for now, so other
  *    languages use the closest one ({@see exerciseLang}).
  */
