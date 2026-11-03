@@ -76,6 +76,6 @@ class User extends Authenticatable
 
     public function crisisAlerts()
     {
-        return $this->hasMany(CrisisAlert::class);
+        return $this->hasManyThrough(CrisisAlert::class, Session::class, 'user_id', 'session_id');
     }
 }

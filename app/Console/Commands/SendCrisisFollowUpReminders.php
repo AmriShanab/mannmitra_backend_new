@@ -26,7 +26,7 @@ class SendCrisisFollowUpReminders extends Command
                 })
                     // CONDITION B: ...OR they triggered a crisis alert exactly 2 days ago
                     ->orWhereHas('crisisAlerts', function ($subQuery) {
-                        $subQuery->whereDate('created_at', Carbon::today()->subDays(2));
+                        $subQuery->whereDate('crisis_alerts.created_at', Carbon::today()->subDays(2));
                     });
             })
             // AND they haven't checked in since then (yesterday or today)

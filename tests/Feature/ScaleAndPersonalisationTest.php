@@ -4,8 +4,10 @@ namespace Tests\Feature;
 
 use App\Ai\AiUsageReport;
 use App\Jobs\GenerateJournalEntryJob;
+use App\Jobs\SendCrisisFollowUpPushJob;
 use App\Models\AiUsageLog;
 use App\Models\Activities;
+use App\Models\CrisisAlert;
 use App\Models\ExerciseRun;
 use App\Models\JournalEntry;
 use App\Models\Message;
@@ -229,5 +231,25 @@ class ScaleAndPersonalisationTest extends TestCase
         $this->assertTrue(Schema::hasIndex('messages', 'messages_session_created_idx'));
         $this->assertTrue(Schema::hasIndex('mood_entries', 'mood_entries_user_created_idx'));
         $this->assertTrue(Schema::hasIndex('session', 'session_user_status_idx'));
+    }
+
+    public function test_crisis_followup_command_queries_crisis_alerts_through_sessions(): void
+    {
+        Queue::fake();
+        $this->user->forceFill(['role' => 'anonymous', 'fcmToken' => 'test-token-123'])->save();
+
+        $session = Session::create(['user_id' => $this->user->id, 'status' => 'active', 'type' => 'text']);
+        $alert = CrisisAlert::create([
+            'session_id' => $session->id,
+            'trigger_keyword' => 'die',
+            'severity' => 'high',
+            'status' => 'pending',
+        ]);
+        $alert->timestamps = false;
+        $alert->forceFill(['created_at' => now()->subDays(2), 'updated_at' => now()->subDays(2)])->save();
+
+        $this->artisan('app:send-crisis-follow-up-reminders')->assertExitCode(0);
+
+        Queue::assertPushed(SendCrisisFollowUpPushJob::class, 1);
     }
 }
