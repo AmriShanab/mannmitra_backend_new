@@ -19,7 +19,7 @@ class OpenAiService
     public function generateChatResponse(array $formattedHistory)
     {
         try {
-            $content = $this->client->chatMessages('chat.reply', $formattedHistory, AiClient::TIER_CHAT, 0.3, 250, true);
+            $content = $this->client->chatMessages('chat.reply', $formattedHistory, AiClient::TIER_MINI, 0.3, 120, true);
         } catch (\Throwable $e) {
             return null;
         }
@@ -50,19 +50,14 @@ class OpenAiService
         $systemPrompt = "You are an empathetic mental health journaling assistant.";
 
         if ($type === 'weekly') {
-            $systemPrompt .= " The user has provided their journal entries for the last 7 days.
-            Your task:
-            1. Identify the main emotional themes of the week.
-            2. Highlight any positive moments or progress.
-            3. Provide a gentle, 3-sentence reflection on their week.
-            Keep the whole answer under 100 words.";
+            $systemPrompt .= " Identify main emotional themes, highlight progress, and write a gentle 3-sentence reflection under 80 words.";
         } else {
-            $systemPrompt .= " Analyze this journal entry and provide a short, supportive reflection in under 60 words.";
+            $systemPrompt .= " Provide a short, supportive reflection on this journal entry in under 50 words.";
         }
 
         return $this->client->chatMessages('journal.' . $type, [
             ['role' => 'system', 'content' => $systemPrompt],
-            ['role' => 'user', 'content' => $text],
-        ], AiClient::TIER_MINI, 0.5, 200);
+            ['role' => 'user', 'content' => mb_substr((string) $text, 0, 1200)],
+        ], AiClient::TIER_MINI, 0.5, (int) config('openai.journal_max_tokens', 120));
     }
 }

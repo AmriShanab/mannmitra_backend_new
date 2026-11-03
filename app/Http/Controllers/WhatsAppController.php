@@ -148,9 +148,10 @@ class WhatsAppController extends Controller
         7. CRISIS PROTOCOL: If the user expresses intent for self-harm, provide emergency contacts immediately.
         8. NO JSON: Output ONLY the raw conversational text.";
 
+        $maxChars = (int) config('openai.message_max_chars', 250);
         $chatHistory = WhatsappMessage::where('phone_number', $phoneNumber)
             ->orderBy('created_at', 'desc')
-            ->take((int) config('openai.history_messages', 10))
+            ->take((int) config('openai.history_messages', 6))
             ->get()
             ->reverse();
 
@@ -158,16 +159,15 @@ class WhatsAppController extends Controller
             ['role' => 'system', 'content' => $systemPrompt]
         ];
 
-
         foreach ($chatHistory as $msg) {
             $openAiMessages[] = [
                 'role' => $msg->role,
-                'content' => $msg->content
+                'content' => mb_substr((string) $msg->content, 0, $maxChars),
             ];
         }
 
         try {
-            return app(\App\Ai\AiClient::class)->chatMessages('whatsapp.chat', $openAiMessages, \App\Ai\AiClient::TIER_MINI, 0.7, 150);
+            return app(\App\Ai\AiClient::class)->chatMessages('whatsapp.chat', $openAiMessages, \App\Ai\AiClient::TIER_MINI, 0.7, 100);
         } catch (\Throwable $e) {
             Log::error('OpenAI Error: ' . $e->getMessage());
             return 'I am having trouble thinking right now. Please try again later.';

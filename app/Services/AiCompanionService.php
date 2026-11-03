@@ -180,12 +180,17 @@ class AiCompanionService
             return $this->budgetExhaustedNode($session, $user);
         }
 
-        $recentMessages = $this->repo->getRecentMessages($session->id);
-
-        // 4. The Triage Step
-        $intent = ($inputType === 'init')
-            ? \App\Enums\UserIntent::HAPPY_CASUAL
-            : $this->classifyUserIntent($inputValue, $user->language, $recentMessages);
+        // 4. The Triage Step (Bypass OpenAI triage when the input type already determines the route)
+        if ($inputType === 'init') {
+            $intent = UserIntent::HAPPY_CASUAL;
+        } elseif ($inputType === 'emoji_slider') {
+            $intent = ((int) $inputValue <= 5) ? UserIntent::VENTING_SAD : UserIntent::HAPPY_CASUAL;
+        } elseif ($inputType === 'buttons' || $inputType === 'crisis_contacted') {
+            $intent = UserIntent::VENTING_SAD;
+        } else {
+            $triageHistory = $this->repo->getRecentMessages($session->id, (int) config('openai.triage_history_messages', 2));
+            $intent = $this->classifyUserIntent($userMessageContent, $user->language, $triageHistory);
+        }
 
         // 5. The Router
         switch ($intent) {
@@ -223,12 +228,15 @@ class AiCompanionService
 
     private function classifyUserIntent($inputValue, $userLanguage, $recentMessages)
     {
-        if (empty(trim($inputValue))) return 'happy_casual';
+        $trimmed = trim((string) $inputValue);
+        if ($trimmed === '') return 'happy_casual';
 
+        $maxChars = (int) config('openai.message_max_chars', 250);
+        $cappedInput = mb_substr($trimmed, 0, $maxChars);
         $systemPrompt = $this->prompts->render('triage', ['recent_messages' => $recentMessages]);
 
         try {
-            $response = $this->openAi->getUserIntentUsingMini($systemPrompt, "User's message: \"" . $inputValue . "\"");
+            $response = $this->openAi->getUserIntentUsingMini($systemPrompt, "User's message: \"" . $cappedInput . "\"");
             return $this->validator->intent($response, UserIntent::all()) ?? 'venting_sad';
         } catch (\Exception $e) {
             Log::warning('Intent triage failed: ' . $e->getMessage());
@@ -470,7 +478,9 @@ class AiCompanionService
     private function executeAiRoute($session, $systemPrompt, $userInstruction, array $override = [], ?string $fallbackMessage = null, string $feature = 'companion.chat')
     {
         try {
-            $aiData = $this->validator->node($this->openAi->getChatCompletion($systemPrompt, $userInstruction, $feature));
+            $maxChars = (int) config('openai.message_max_chars', 250);
+            $cappedInstruction = mb_substr((string) $userInstruction, 0, $maxChars + 40);
+            $aiData = $this->validator->node($this->openAi->getChatCompletion($systemPrompt, $cappedInstruction, $feature));
 
             $aiMessage = $aiData['ai_message'];
             $ui_mode = $override['ui_mode'] ?? $aiData['ui_mode'];

@@ -19,7 +19,7 @@ class ChatService
         1. You MUST return valid JSON only.
         2. Format: { \"reply\": \"string\", \"is_crisis\": boolean, \"severity\": \"none|low|medium|high\", \"reason\": \"string\" }
         
-        LENGTH: Keep 'reply' under 60 words (2-3 short sentences).
+        LENGTH: Keep 'reply' under 50 words (2-3 short sentences).
 
         CRISIS DEFINITION:
         - Set 'is_crisis': true IF the user mentions: Suicide, Self-harm, Killing themselves, Dying, or immediate violence.
@@ -71,13 +71,15 @@ class ChatService
             return $userMessage;
         }
 
-        $dbHistory = $this->messageRepo->getConversationHistory($sessionId);
+        $historyLimit = (int) config('openai.history_messages', 6);
+        $maxChars = (int) config('openai.message_max_chars', 250);
+        $dbHistory = $this->messageRepo->getConversationHistory($sessionId, $historyLimit);
         $dynamicPrompt = $this->systemPrompt . " [Profile Fallback Language: '{$userLang}'. IF user types in English, reply English. IF user types in Hindi, reply Hindi.]";
         $formattedHistory = [['role' => 'system', 'content' => $dynamicPrompt]];
         foreach ($dbHistory as $msg) {
             $formattedHistory[] = [
                 'role' => ($msg->sender === 'user') ? 'user' : 'assistant',
-                'content' => $msg->content
+                'content' => mb_substr((string) $msg->content, 0, $maxChars),
             ];
         }
 
@@ -89,9 +91,6 @@ class ChatService
         $reason = $aiData['reason'] ?? 'AI Detected Crisis';
         if ($isCrisis) {
             $this->crisisService->logCrisis($sessionId, $reason, $severity);
-
-            // B. (Optional) Force Append Helpline if you don't trust the AI's reply fully
-            // $aiText .= "\n\n" . $this->crisisService->getHelplineText();
         }
 
         $aiAudioPath = null;

@@ -45,14 +45,13 @@ return [
     | for a response. By default, the client will time out after 30 seconds.
     */
 
-    'request_timeout' => env('OPENAI_REQUEST_TIMEOUT', 30),
+    'request_timeout' => env('OPENAI_REQUEST_TIMEOUT', 20),
 
     /*
     |--------------------------------------------------------------------------
     | Models, retries and token caps (used by App\Ai\AiClient)
     |--------------------------------------------------------------------------
-    | "chat" is the full model for free-form replies; "mini" is for triage,
-    | classification and short reactions.
+    | Both "chat" and "mini" default to gpt-4o-mini (lowest-cost model).
     */
     'models' => [
         'chat' => env('OPENAI_CHAT_MODEL', 'gpt-4o-mini'),
@@ -62,18 +61,26 @@ return [
     ],
     'retries' => (int) env('OPENAI_RETRIES', 2),
     'retry_sleep_ms' => (int) env('OPENAI_RETRY_SLEEP_MS', 300),
-    // Output cap for any reply that does not set its own. ~250 tokens is roughly 150 words.
-    'max_tokens' => (int) env('OPENAI_MAX_TOKENS', 250),
+    // Output cap for companion replies (~150 tokens is ~90 words / 2-3 short sentences).
+    'max_tokens' => (int) env('OPENAI_MAX_TOKENS', 150),
+    // Output cap for intent triage JSON ({"intent":"..."} is ~8 tokens).
+    'triage_max_tokens' => (int) env('OPENAI_TRIAGE_MAX_TOKENS', 25),
+    // Output cap for daily/weekly journal summaries (3-4 sentences).
+    'journal_max_tokens' => (int) env('OPENAI_JOURNAL_MAX_TOKENS', 120),
     // Longest text (characters) that is turned into speech.
-    'tts_max_chars' => (int) env('OPENAI_TTS_MAX_CHARS', 600),
-    // How many past messages go into a chat prompt.
-    'history_messages' => (int) env('OPENAI_HISTORY_MESSAGES', 10),
+    'tts_max_chars' => (int) env('OPENAI_TTS_MAX_CHARS', 350),
+    // How many past messages go into a chat prompt (last 3 user+AI turns).
+    'history_messages' => (int) env('OPENAI_HISTORY_MESSAGES', 6),
+    // How many past messages go into the triage classifier prompt.
+    'triage_history_messages' => (int) env('OPENAI_TRIAGE_HISTORY_MESSAGES', 2),
+    // Max characters per message included in prompt history to prevent prompt bloat.
+    'message_max_chars' => (int) env('OPENAI_MESSAGE_MAX_CHARS', 250),
 
     // AI-backed chat turns per user per day (0 disables the cap). Exercises on the
     // state machine do not count against this.
     'daily_turns' => [
-        'free' => (int) env('AI_DAILY_TURNS_FREE', 60),
-        'subscriber' => (int) env('AI_DAILY_TURNS_SUBSCRIBER', 300),
+        'free' => (int) env('AI_DAILY_TURNS_FREE', 20),
+        'subscriber' => (int) env('AI_DAILY_TURNS_SUBSCRIBER', 100),
     ],
 
     // Estimated USD per 1M tokens, for the usage report only. Check OpenAI's pricing page and

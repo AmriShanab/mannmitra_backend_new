@@ -16,18 +16,22 @@ class AIService
 
     public function getChatCompletion($systemPrompt, $userInstruction, string $feature = 'companion.chat')
     {
-        return $this->client->chatJson($feature, $systemPrompt, $userInstruction, AiClient::TIER_CHAT, 0.7);
+        $maxTokens = str_starts_with($feature, 'journal.')
+            ? (int) config('openai.journal_max_tokens', 120)
+            : (int) config('openai.max_tokens', 150);
+
+        return $this->client->chatJson($feature, $systemPrompt, $userInstruction, AiClient::TIER_CHAT, 0.7, $maxTokens);
     }
 
     public function getUserIntentUsingMini($prompt, $userInstruction, string $feature = 'companion.triage')
     {
-        return $this->client->chatJson($feature, $prompt, $userInstruction, AiClient::TIER_MINI, 0.0, 60);
+        return $this->client->chatJson($feature, $prompt, $userInstruction, AiClient::TIER_MINI, 0.0, (int) config('openai.triage_max_tokens', 25));
     }
 
     /**
      * Cheap, short JSON reply (reactions, classifications) on the mini model.
      */
-    public function getMiniCompletion($systemPrompt, $userInstruction, string $feature, ?int $maxTokens = 80)
+    public function getMiniCompletion($systemPrompt, $userInstruction, string $feature, ?int $maxTokens = 60)
     {
         return $this->client->chatJson($feature, $systemPrompt, $userInstruction, AiClient::TIER_MINI, 0.7, $maxTokens);
     }

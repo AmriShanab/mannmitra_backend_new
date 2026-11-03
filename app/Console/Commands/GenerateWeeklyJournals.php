@@ -19,7 +19,9 @@ class GenerateWeeklyJournals extends Command
         $count = 0;
 
         User::whereHas('sessions.messages', function ($query) use ($since) {
-            $query->where('sender', 'user')->where('created_at', '>=', $since);
+            $query->where('sender', 'user')
+                ->where('content', 'not like', '[%]')
+                ->where('created_at', '>=', $since);
         })->chunkById(200, function ($users) use ($today, &$count) {
             foreach ($users as $user) {
                 GenerateJournalEntryJob::dispatch($user, GenerateJournalEntryJob::WEEKLY, $today);

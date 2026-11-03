@@ -27,7 +27,7 @@ class GenerateJournalEntryJob implements ShouldQueue
     public const DAILY = 'daily';
     public const WEEKLY = 'weekly';
 
-    public $tries = 3;
+    public $tries = 2;
     public $backoff = [30, 120];
 
     /**
@@ -47,6 +47,7 @@ class GenerateJournalEntryJob implements ShouldQueue
 
         $messages = Message::whereHas('session', fn($q) => $q->where('user_id', $this->user->id))
             ->where('sender', 'user')
+            ->where('content', 'not like', '[%]')
             ->when(
                 $daily,
                 fn($q) => $q->whereDate('created_at', $day->toDateString()),
@@ -57,10 +58,14 @@ class GenerateJournalEntryJob implements ShouldQueue
             ->pluck('content')
             ->implode("\n");
 
-        // Barely any text: nothing worth summarising (weekly only; a daily user has sent something).
-        if (!$daily && strlen($messages) < 50) {
+        // Skip thin or empty conversations so no AI tokens are wasted.
+        $minLength = $daily ? 15 : 50;
+        if (strlen(trim($messages)) < $minLength) {
             return;
         }
+
+        // Cap total chat log text sent into the prompt to prevent token spikes.
+        $messages = mb_substr($messages, -1200);
 
         $todayMood = $daily
             ? MoodEntry::where('user_id', $this->user->id)->whereDate('created_at', $day->toDateString())->latest('id')->first()
@@ -76,7 +81,7 @@ class GenerateJournalEntryJob implements ShouldQueue
             You are an analytical AI tasked with summarizing a user's {$span}ly chat logs with their AI companion into a single, cohesive journal entry.
 
             TASK:
-            Write a brief (3-4 sentences), first-person reflection summarizing {$sentence}. It should read as if the user wrote it themselves in their personal diary (e.g., '{$opening}').
+            Write a brief (3-4 sentences, under 70 words), first-person reflection summarizing {$sentence}. It should read as if the user wrote it themselves in their personal diary (e.g., '{$opening}').
             Focus on their primary emotions, challenges, and any positive moments they shared.
 
             RULES:
@@ -94,7 +99,11 @@ class GenerateJournalEntryJob implements ShouldQueue
             ? "User's Mood Today: {$moodText}\n\nUser's Text Chats Today:\n{$messages}"
             : "User's Chat Logs (Past 7 Days):\n\n{$messages}";
 
-        $data = $ai->getChatCompletion($systemPrompt, $instruction, "journal.{$this->period}");
+        $data = $ai->getChatCompletion(
+            $systemPrompt,
+            $instruction,
+            "journal.{$this->period}"
+        );
 
         if (!empty($data['journal_summary'])) {
             JournalEntry::create([

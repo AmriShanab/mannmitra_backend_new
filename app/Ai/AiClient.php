@@ -31,7 +31,7 @@ class AiClient
         $httpStatus = null;
 
         try {
-            $response = $this->http($timeout ?? config('openai.request_timeout', 30))
+            $response = $this->http($timeout ?? config('openai.request_timeout', 20))
                 ->post(self::BASE_URL . '/chat/completions', [
                     'model' => $model,
                     'response_format' => ['type' => 'json_object'],
@@ -40,7 +40,7 @@ class AiClient
                         ['role' => 'user', 'content' => $userInstruction],
                     ],
                     'temperature' => $temperature,
-                    'max_tokens' => $maxTokens ?? config('openai.max_tokens'),
+                    'max_tokens' => $maxTokens ?? config('openai.max_tokens', 150),
                 ]);
             $httpStatus = $response->status();
             $response->throw();
@@ -76,13 +76,13 @@ class AiClient
                 'model' => $model,
                 'messages' => $messages,
                 'temperature' => $temperature,
-                'max_tokens' => $maxTokens ?? config('openai.max_tokens'),
+                'max_tokens' => $maxTokens ?? config('openai.max_tokens', 150),
             ];
             if ($json) {
                 $payload['response_format'] = ['type' => 'json_object'];
             }
 
-            $response = $this->http(config('openai.request_timeout', 30))
+            $response = $this->http(config('openai.request_timeout', 20))
                 ->post(self::BASE_URL . '/chat/completions', $payload);
             $httpStatus = $response->status();
             $response->throw();
@@ -115,10 +115,10 @@ class AiClient
 
         try {
             $response = Http::withToken(config('openai.api_key'))
-                ->timeout(30)
+                ->timeout(20)
                 ->post(self::BASE_URL . '/audio/speech', [
                     'model' => $model,
-                    'input' => mb_substr($text, 0, (int) config('openai.tts_max_chars', 600)),
+                    'input' => mb_substr($text, 0, (int) config('openai.tts_max_chars', 350)),
                     'voice' => 'alloy',
                     'response_format' => 'mp3',
                 ]);
@@ -145,7 +145,7 @@ class AiClient
 
         try {
             $response = Http::withToken(config('openai.api_key'))
-                ->timeout(60)
+                ->timeout(45)
                 ->attach('file', $contents ?? file_get_contents($filePath), $fileName)
                 ->post(self::BASE_URL . '/audio/transcriptions', [
                     'model' => $model,
@@ -167,13 +167,20 @@ class AiClient
     {
         return Http::withToken(config('openai.api_key'))
             ->timeout($timeout)
-            // Retry rate limits and server errors only; 4xx request errors will not improve.
+            // Retry transient rate limits and server errors only; never retry billing/quota exhaustion.
             ->retry(
                 config('openai.retries', 2),
                 config('openai.retry_sleep_ms', 300),
-                fn($e) => $e instanceof RequestException
-                    ? in_array($e->response->status(), [408, 429, 500, 502, 503, 504], true)
-                    : true,
+                function ($e) {
+                    if (!$e instanceof RequestException) {
+                        return true;
+                    }
+                    $status = $e->response->status();
+                    if ($status === 429 && str_contains($e->response->body(), 'credits remaining')) {
+                        return false;
+                    }
+                    return in_array($status, [408, 429, 500, 502, 503, 504], true);
+                },
                 throw: false
             );
     }

@@ -19,7 +19,9 @@ class GenerateDailyJournals extends Command
         $count = 0;
 
         User::whereHas('sessions.messages', function ($query) use ($today) {
-            $query->where('sender', 'user')->whereDate('created_at', $today);
+            $query->where('sender', 'user')
+                ->where('content', 'not like', '[%]')
+                ->whereDate('created_at', $today);
         })->chunkById(200, function ($users) use ($today, &$count) {
             foreach ($users as $user) {
                 GenerateJournalEntryJob::dispatch($user, GenerateJournalEntryJob::DAILY, $today);

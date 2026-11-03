@@ -65,15 +65,19 @@ class CompanionRepository
         })->count();
     }
 
-    public function getRecentMessages($sessionId, $limit = 10)
+    public function getRecentMessages($sessionId, ?int $limit = null)
     {
+        $limit = $limit ?? (int) config('openai.history_messages', 6);
+        $maxChars = (int) config('openai.message_max_chars', 250);
+
         return Message::where('session_id', $sessionId)
             ->orderBy('created_at', 'desc')
             ->take($limit)
             ->get()
             ->reverse()
-            ->map(function ($msg) {
-                return ucfirst($msg->sender) . ": " . $msg->content;
+            ->map(function ($msg) use ($maxChars) {
+                $text = mb_substr((string) $msg->content, 0, $maxChars);
+                return ucfirst($msg->sender) . ": " . $text;
             })->implode("\n");
     }
 
@@ -82,9 +86,10 @@ class CompanionRepository
         $moods = MoodEntry::where('user_id', $userId)
             ->where('created_at', '>=', now()->subDays($days))
             ->orderBy('created_at', 'desc')
+            ->take(5)
             ->get()
             ->map(function ($mood) {
-                return "Date: {$mood->created_at->format('Y-m-d')}, Score: {$mood->primary_mood}/10";
+                return "{$mood->created_at->format('Y-m-d')}:{$mood->primary_mood}/10";
             })->implode(" | ");
             
         return empty($moods) ? "No recent mood data." : $moods;
@@ -92,12 +97,15 @@ class CompanionRepository
 
     public function getRecentJournals($userId, $limit = 3)
     {
+        $maxChars = (int) config('openai.message_max_chars', 250);
+
         $journals = JournalEntry::where('user_id', $userId)
             ->orderBy('created_at', 'desc')
             ->take($limit)
             ->get()
-            ->map(function ($journal) {
-                return "Date: {$journal->created_at->format('Y-m-d')}, Content: {$journal->content}";
+            ->map(function ($journal) use ($maxChars) {
+                $content = mb_substr((string) $journal->content, 0, $maxChars);
+                return "Date: {$journal->created_at->format('Y-m-d')}, Content: {$content}";
             })->implode(" | ");
             
         return empty($journals) ? "No recent journal entries." : $journals;
