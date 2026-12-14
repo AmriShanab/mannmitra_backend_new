@@ -85,6 +85,32 @@ class TicketController extends Controller
         return $this->successResponse($ticket, 'Payment verified');
     }
 
+    /** What the app shows before payment. The price is decided here, never in the app. */
+    public function info()
+    {
+        return $this->successResponse([
+            'price' => (int) config('services.pricing.ticket'),
+            'currency' => 'INR',
+            'refund_after_minutes' => $this->ticketService->refundAfterMinutes(),
+            'key' => config('services.razorpay.key'),
+        ], 'Listener session details');
+    }
+
+    public function current()
+    {
+        return $this->successResponse($this->ticketService->getCurrentTicket(Auth::id()), 'Current request');
+    }
+
+    public function cancel($ticketCode)
+    {
+        try {
+            $ticket = $this->ticketService->cancelUnpaid($ticketCode, Auth::id());
+            return $this->successResponse($ticket, 'Request cancelled');
+        } catch (\Exception $e) {
+            return $this->errorResponse($e->getMessage(), $e->getCode() ?: 500);
+        }
+    }
+
     public function listOpen()
     {
         $tickets = $this->ticketService->getPool();

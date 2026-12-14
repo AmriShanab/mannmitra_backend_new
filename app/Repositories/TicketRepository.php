@@ -43,26 +43,13 @@ class TicketRepository implements TicketRepositoryInterface
         return $updated ? $ticket->fresh() : false;
     }
 
-    public function markAsPaid($ticketId)
-    {
-        $ticket = Tickets::where('ticket_id', $ticketId)->firstOrFail();
-
-        $ticket->update([
-            'status' => 'open',
-            'payment_verified' => true
-        ]);
-
-        return $ticket;
-    }
-
     public function getActiveTicketByUser($userId)
     {
-        $activeTicket = Tickets::where('user_id', $userId)
+        // Not limited to today: a session stays open until the listener ends it.
+        return Tickets::where('user_id', $userId)
             ->whereIn('status', ['pending_payment', 'open', 'in_progress'])
-            ->whereDate('created_at', today())
+            ->latest('id')
             ->first();
-
-        return $activeTicket;
     }
 
     public function getTicketsByUserIdAndStatus($userId, $status)

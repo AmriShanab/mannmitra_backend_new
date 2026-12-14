@@ -2,6 +2,10 @@
 
 // Push / in-app notification text. Fixed copy for scheduled push notifications (no AI involved).
 return [
+    'listener_joined_title' => 'একজন লিসনার যোগ দিয়েছেন 💬',
+    'listener_joined_body' => 'আপনার লিসনার এসে গেছেন। কথা শুরু করতে অ্যাপ খুলুন।',
+    'ticket_refunded_title' => 'আপনার টাকা ফেরত দেওয়া হচ্ছে',
+    'ticket_refunded_body' => 'সময়মতো কোনো লিসনার পাওয়া যায়নি, তাই পুরো টাকা ফেরত দেওয়া হয়েছে।',
     'reminder_title' => 'আপনার সেশন ৩০ মিনিটে শুরু হবে ⏰',
     'reminder_body' => 'আপনার সেশন :time-এ শুরু হবে। যোগ দিতে অ্যাপ খুলুন।',
     'reminder_body_doctor' => 'ডা. :doctor-এর সঙ্গে আপনার সেশন :time-এ শুরু হবে। যোগ দিতে অ্যাপ খুলুন।',

@@ -2,6 +2,10 @@
 
 // Push / in-app notification text. Fixed copy for scheduled push notifications (no AI involved).
 return [
+    'listener_joined_title' => 'A listener has joined 💬',
+    'listener_joined_body' => 'Your listener is here. Open the app to start chatting.',
+    'ticket_refunded_title' => 'Your payment is being refunded',
+    'ticket_refunded_body' => 'No listener was available in time, so we have refunded you in full.',
     'reminder_title' => 'Your session starts in 30 minutes ⏰',
     'reminder_body' => 'Your session starts at :time. Open the app to join.',
     'reminder_body_doctor' => 'Your session with Dr. :doctor starts at :time. Open the app to join.',

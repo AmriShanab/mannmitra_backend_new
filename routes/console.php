@@ -24,6 +24,9 @@ Schedule::call(fn () => app(\App\Services\SubscriptionService::class)->expireLap
 // Every minute: remind patients (push) and doctors (dashboard) ~30 min before a confirmed session.
 Schedule::command('app:send-appointment-reminders')->everyMinute()->withoutOverlapping();
 
+// Every minute: refund paid listener requests that no listener accepted in time.
+Schedule::command('app:refund-unanswered-tickets')->everyMinute()->withoutOverlapping();
+
 // Process queued jobs (push notifications, reminders, journals) automatically every minute via cron.
 Schedule::command('queue:work --stop-when-empty --max-time=55')
     ->everyMinute()

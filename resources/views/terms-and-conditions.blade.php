@@ -76,6 +76,7 @@
     </div>
     <ul>
         <li>Each listener chat session and each doctor appointment is paid for individually, before it starts. Prices are in INR and shown before payment. Prices may change, but not for payments already made.</li>
+        <li>A listener ticket buys one private text chat with a human listener. It stays open until the listener ends it. It does not include voice or video.</li>
         <li>Payments are processed by <strong>Razorpay</strong>. We don't store your payment credentials.</li>
         {{-- Restore when subscriptions are re-enabled:
         <li>Subscriptions run for one month or one year from purchase. <mark class="ph">[STATE WHETHER THEY AUTO-RENEW; the current implementation activates fixed-period plans, so this assumes no auto-renewal]</mark></li>
@@ -95,6 +96,7 @@
         {{-- Restore when subscriptions are re-enabled:
         <li>Subscription fees are non-refundable once the plan is activated, except where required by law.</li>
         --}}
+        <li>If no listener accepts your paid request within {{ (int) config('services.pricing.ticket_refund_after_minutes', 30) }} minutes, it is closed and refunded in full to your original payment method automatically.</li>
         <li>Appointments not paid for within the allowed time, and appointments that expire, are cancelled automatically.</li>
     </ul>
 </section>

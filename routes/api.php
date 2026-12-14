@@ -70,6 +70,9 @@ Route::prefix('v1')->group(function () {
         Route::post('/listener/messages', [ListenerChatController::class, 'saveMessage']);
         Route::get('/listener/history/{ticket_id}', [ListenerChatController::class, 'getHistory']);
         Route::post('/listener/end-session', [ListenerChatController::class, 'endSession']);
+        Route::get('/tickets/info', [TicketController::class, 'info']);
+        Route::get('/tickets/current', [TicketController::class, 'current']);
+        Route::post('/tickets/{ticketCode}/cancel', [TicketController::class, 'cancel']);
         Route::get('/tickets/status/{status}', [TicketController::class, 'getTicketsByStatus']);
         Route::post('/tickets/create', [TicketController::class, 'create'])->middleware('throttle:payments');
         Route::post('/tickets/pay-confirm', [TicketController::class, 'paymentSuccess']);

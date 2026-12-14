@@ -17,7 +17,15 @@ class Tickets extends Model
         'status',
         'payment_verified',
         'razorpay_order_id',    // Add this
-        'razorpay_payment_id'   // Add this
+        'razorpay_payment_id',  // Add this
+        'paid_at',
+        'refund_id',
+        'refunded_at',
+    ];
+
+    protected $casts = [
+        'paid_at' => 'datetime',
+        'refunded_at' => 'datetime',
     ];
 
     protected $guarded = [];

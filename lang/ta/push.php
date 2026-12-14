@@ -2,6 +2,10 @@
 
 // Push / in-app notification text. Fixed copy for scheduled push notifications (no AI involved).
 return [
+    'listener_joined_title' => 'கேட்பவர் இணைந்துவிட்டார் 💬',
+    'listener_joined_body' => 'உங்கள் கேட்பவர் வந்துவிட்டார். பேசத் தொடங்க ஆப்பைத் திறக்கவும்.',
+    'ticket_refunded_title' => 'உங்கள் பணம் திருப்பித் தரப்படுகிறது',
+    'ticket_refunded_body' => 'நேரத்தில் கேட்பவர் யாரும் கிடைக்கவில்லை, எனவே முழுத் தொகையும் திருப்பித் தரப்பட்டுள்ளது.',
     'reminder_title' => 'உங்கள் அமர்வு 30 நிமிடங்களில் தொடங்கும் ⏰',
     'reminder_body' => 'உங்கள் அமர்வு :time-க்குத் தொடங்கும். சேர ஆப்பைத் திறக்கவும்.',
     'reminder_body_doctor' => 'டாக்டர் :doctor உடனான உங்கள் அமர்வு :time-க்குத் தொடங்கும். சேர ஆப்பைத் திறக்கவும்.',

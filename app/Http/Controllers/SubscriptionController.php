@@ -123,7 +123,28 @@ class SubscriptionController extends Controller
             }
         }
 
+        if ($request->input('event') === 'order.paid') {
+            $this->confirmTicketOrder($request);
+        }
+
         return response()->json(['status' => true]);
+    }
+
+    /** Listener requests: the backstop for an app that closed right after payment. */
+    private function confirmTicketOrder(Request $request): void
+    {
+        $order = $request->input('payload.order.entity', []);
+        $paymentId = $request->input('payload.payment.entity.id');
+        if (($order['notes']['type'] ?? null) !== 'ticket' || !$paymentId) {
+            return;
+        }
+
+        $ticket = \App\Models\Tickets::where('razorpay_order_id', $order['id'] ?? '')->first();
+        $price = (int) config('services.pricing.ticket');
+        if ($ticket && (int) ($order['amount'] ?? 0) === $price * 100) {
+            // A failure throws, so Razorpay gets an error and retries.
+            app(\App\Services\TicketService::class)->processPayment($ticket->ticket_id, $paymentId, $price);
+        }
     }
 
     private function payload($subscription): array

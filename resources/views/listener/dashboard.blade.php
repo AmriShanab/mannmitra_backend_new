@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard | MannMitra Listener</title>
+    {{-- Paid requests are refunded if nobody accepts in time, so keep the list fresh. --}}
+    <meta http-equiv="refresh" content="20">
     @include('partials.portal-head')
 </head>
 <body>
