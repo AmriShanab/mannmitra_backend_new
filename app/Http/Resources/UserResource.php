@@ -10,6 +10,7 @@ class UserResource extends JsonResource
     public function toArray(Request $request): array
     {
         return [
+            'name' => $this->name,
             'anonymous_id' => $this->anonymous_id, // [cite: 109]
             'role' => $this->role,
             'languageCode' => $this->language,

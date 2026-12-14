@@ -46,6 +46,7 @@ Route::prefix('v1')->group(function () {
         Route::controller(UserController::class)->group(function () {
             Route::get('/', 'me');
             Route::put('/language', 'updateLanguage');
+            Route::post('/username', 'newUsername')->middleware('throttle:10,1');
             Route::delete('/account', 'deleteAccount');
         });
 

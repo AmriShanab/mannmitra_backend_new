@@ -6,6 +6,7 @@ use App\Http\Requests\UpdateLanguageRequest;
 use App\Http\Resources\UserResource;
 use App\Services\AccountDeletionService;
 use App\Services\UserService;
+use App\Support\Nickname;
 use App\Traits\ApiResponse;
 use Illuminate\Http\Request;
 
@@ -35,6 +36,20 @@ class UserController extends Controller
     public function me(Request $request)
     {
         return $this->successResponse(new UserResource($request->user()));
+    }
+
+    /** Picks a new random username. Free text is not allowed: it could reveal who someone is. */
+    public function newUsername(Request $request)
+    {
+        $user = $request->user();
+
+        if ($user->role !== 'anonymous') {
+            return $this->errorResponse('Staff names are managed by an administrator.', 403);
+        }
+
+        $user->update(['name' => Nickname::generate()]);
+
+        return $this->successResponse(new UserResource($user), 'Username updated');
     }
 
     /**
