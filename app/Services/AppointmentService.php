@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Appointment;
 use App\Models\User;
+use App\Notifications\AppointmentUpdate;
 use App\Support\Language;
 use Carbon\Carbon;
 use Exception;
@@ -14,8 +15,12 @@ use Illuminate\Support\Str;
 
 class AppointmentService
 {
-    public function __construct(protected PaymentGatewayInterface $paymentGateway)
-    {
+    private const HOLD_MINUTES = 10;
+
+    public function __construct(
+        protected PaymentGatewayInterface $paymentGateway,
+        protected TherapistService $therapists,
+    ) {
     }
 
     public function price(): int
@@ -40,8 +45,14 @@ class AppointmentService
 
         // The last attempt may have been paid even though the app saw an error.
         $last = $this->unpaidFor($user->id);
-        if ($last && $this->reconcile($last)->status === 'pending') {
-            throw new Exception('Your earlier payment went through, so your appointment is already booked.', 409);
+        if ($last) {
+            if (in_array($this->reconcile($last)->status, ['pending', 'confirmed'], true)) {
+                throw new Exception('Your earlier payment went through, so your appointment is already booked.', 409);
+            }
+            // Paying again now could charge the patient twice.
+            if ($this->paymentGateway->hasPendingPayment($last->razorpay_order_id)) {
+                throw new Exception('Your last payment is still processing. Please wait a few minutes.', 409);
+            }
         }
 
         return DB::transaction(function () use ($user, $data, $amount) {
@@ -56,6 +67,15 @@ class AppointmentService
                 throw new Exception('You already have an active appointment.', 409);
             }
 
+            $therapistId = isset($data['psychiatrist_id']) ? (int) $data['psychiatrist_id'] : null;
+            if ($therapistId) {
+                $this->assertSlotIsFree($therapistId, $this->wallClock($data['scheduled_at']), $user->id);
+            }
+            $hold = [
+                'psychiatrist_id' => $therapistId,
+                'held_until' => $therapistId ? now()->addMinutes(self::HOLD_MINUTES) : null,
+            ];
+
             $unpaid = $this->unpaidFor($user->id);
             if ($unpaid) {
                 $order = $this->paymentGateway->fetchOrder($unpaid->razorpay_order_id);
@@ -64,7 +84,7 @@ class AppointmentService
                         'scheduled_at' => $this->wallClock($data['scheduled_at']),
                         'mode' => $data['mode'] ?? 'video',
                         'notes' => $data['notes'] ?? null,
-                    ]);
+                    ] + $hold);
                     return ['appointment' => $unpaid, 'order_id' => $unpaid->razorpay_order_id, 'amount' => $amount];
                 }
                 // The price changed since: that order can no longer be used.
@@ -76,8 +96,22 @@ class AppointmentService
                 'user_id' => (string) $user->id,
             ]);
 
-            return ['appointment' => $this->createRequest($user, $data, $order['id']), 'order_id' => $order['id'], 'amount' => $amount];
+            $appointment = $this->createRequest($user, $data, $order['id']);
+            $appointment->update($hold);
+
+            return ['appointment' => $appointment, 'order_id' => $order['id'], 'amount' => $amount];
         });
+    }
+
+    /** A new booking must be one of the therapist's published, still free slots. */
+    private function assertSlotIsFree(int $therapistId, string $when, int $patientId): void
+    {
+        // One booking at a time per therapist, so two patients cannot take the same slot.
+        User::whereKey($therapistId)->lockForUpdate()->first();
+
+        if (!in_array($when, $this->therapists->freeSlots($therapistId, $patientId), true)) {
+            throw new Exception('That time is no longer available. Please pick another.', 409);
+        }
     }
 
     public function createRequest($user, $data, $razorpayOrderId)
@@ -102,8 +136,9 @@ class AppointmentService
     public function processPayment($appointmentId, $paymentId)
     {
         $late = false;
+        $isNew = false;
 
-        $appointment = DB::transaction(function () use ($appointmentId, $paymentId, &$late) {
+        $appointment = DB::transaction(function () use ($appointmentId, $paymentId, &$late, &$isNew) {
             $appointment = Appointment::where('appointment_id', $appointmentId)->lockForUpdate()->firstOrFail();
 
             if ($appointment->razorpay_payment_id === $paymentId) {
@@ -113,7 +148,16 @@ class AppointmentService
                 throw new Exception('This appointment has already been paid for or is no longer active.', 409);
             }
 
-            $late = $appointment->status === 'cancelled' || $this->startsAt($appointment)->isPast();
+            $isNew = true;
+            $therapistId = $appointment->psychiatrist_id;
+            if ($therapistId) {
+                User::whereKey($therapistId)->lockForUpdate()->first();
+            }
+            // Refund if the booking is gone, the time has passed, or (the hold having lapsed)
+            // someone else paid for the slot first.
+            $late = $appointment->status === 'cancelled'
+                || $this->startsAt($appointment)->isPast()
+                || ($therapistId && $this->therapists->isTaken($therapistId, $this->startsAt($appointment), $appointment->user_id, $appointment->id));
 
             $appointment->fill(['razorpay_payment_id' => $paymentId, 'paid_at' => now()]);
             $appointment->transaction_id = $paymentId;
@@ -122,7 +166,9 @@ class AppointmentService
                 $appointment->save();
                 $this->cancelAndRefund($appointment);
             } else {
-                $appointment->status = 'pending';
+                // With a chosen therapist the slot is theirs already; otherwise one has to accept.
+                $appointment->status = $therapistId ? 'confirmed' : 'pending';
+                $appointment->held_until = null;
                 $appointment->save();
             }
 
@@ -131,6 +177,8 @@ class AppointmentService
 
         if ($late) {
             $this->notifyRefunded($appointment);
+        } elseif ($isNew) {
+            $this->notifyBooked($appointment);
         }
 
         return $appointment->fresh();
@@ -229,7 +277,13 @@ class AppointmentService
                 Log::warning('Appointment status check failed: ' . $e->getMessage());
             }
             if ($unpaid->status === 'pending_payment' && $this->startsAt($unpaid)->isFuture()) {
-                return $unpaid;
+                $processing = false;
+                try {
+                    $processing = $this->paymentGateway->hasPendingPayment($unpaid->razorpay_order_id);
+                } catch (\Throwable $e) {
+                    Log::warning('Appointment payment state check failed: ' . $e->getMessage());
+                }
+                return $unpaid->setAttribute('payment_state', $processing ? 'processing' : 'not_completed');
             }
         }
 
@@ -262,19 +316,75 @@ class AppointmentService
 
     private function notifyRefunded(Appointment $appointment): void
     {
+        $this->notifyPatient($appointment, 'appointment_refunded');
+    }
+
+    private function notifyBooked(Appointment $appointment): void
+    {
+        $this->notifyPatient($appointment, $appointment->status === 'confirmed' ? 'appointment_booked' : 'appointment_paid');
+
         try {
-            $user = $appointment->user;
-            if ($user?->fcmToken) {
-                app(NotificationService::class)->sendToUser(
-                    $user->fcmToken,
-                    Language::text('push.appointment_refunded_title', $user->language),
-                    Language::text('push.appointment_refunded_body', $user->language),
-                    ['type' => 'appointment_refund'],
-                );
+            if ($appointment->status === 'confirmed' && $appointment->psychiatrist) {
+                $when = $this->startsAt($appointment)->format('D, j M, g:i A');
+                $appointment->psychiatrist->notify(new AppointmentUpdate(
+                    'New appointment booked',
+                    "A patient has booked {$when}.",
+                    $appointment->appointment_id,
+                ));
             }
         } catch (\Throwable $e) {
-            Log::warning('Appointment refund notification failed: ' . $e->getMessage());
+            Log::warning('Therapist booking notification failed: ' . $e->getMessage());
         }
+    }
+
+    /** In-app notification plus push, in the patient's language. $key is a prefix in lang/push.php. */
+    public function notifyPatient(Appointment $appointment, string $key): void
+    {
+        try {
+            $user = $appointment->user;
+            if (!$user) {
+                return;
+            }
+            $replace = ['time' => $this->startsAt($appointment)->format('j M, g:i A')];
+            $title = Language::text("push.{$key}_title", $user->language, $replace);
+            $body = Language::text("push.{$key}_body", $user->language, $replace);
+
+            $user->notify(new AppointmentUpdate($title, $body, $appointment->appointment_id));
+
+            if ($user->fcmToken) {
+                app(NotificationService::class)->sendToUser($user->fcmToken, $title, $body, [
+                    'type' => 'appointment_update',
+                    'appointment_id' => $appointment->appointment_id,
+                ]);
+            }
+        } catch (\Throwable $e) {
+            Log::warning("Appointment notification ({$key}) failed: " . $e->getMessage());
+        }
+    }
+
+    /** The therapist cannot make it: the patient is refunded in full. */
+    public function cancelByTherapist(string $appointmentId, int $therapistId): Appointment
+    {
+        $appointment = DB::transaction(function () use ($appointmentId, $therapistId) {
+            $appointment = Appointment::where('appointment_id', $appointmentId)
+                ->where('psychiatrist_id', $therapistId)
+                ->lockForUpdate()
+                ->first();
+
+            if (!$appointment) {
+                throw new Exception('Appointment not found.', 404);
+            }
+            if ($appointment->status !== 'confirmed') {
+                throw new Exception('This appointment can no longer be cancelled.', 422);
+            }
+
+            $this->cancelAndRefund($appointment);
+            return $appointment;
+        });
+
+        $this->notifyPatient($appointment, 'appointment_therapist_cancelled');
+
+        return $appointment->fresh();
     }
 
     public function acceptRequest($appointmentId, $psychiatristId)

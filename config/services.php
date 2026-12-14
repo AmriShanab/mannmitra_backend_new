@@ -60,6 +60,7 @@ return [
         // A paid listener request that nobody accepts within this time is refunded in full.
         'ticket_refund_after_minutes' => (int) env('TICKET_REFUND_AFTER_MINUTES', 30),
         'appointment' => (int) env('APPOINTMENT_PRICE', 499),
+        'appointment_minutes' => (int) env('APPOINTMENT_MINUTES', 60),
         'appointment_refund_hours' => (int) env('APPOINTMENT_REFUND_HOURS', 2),
         // Temporary: pay once per exercise to unlock a fixed number of completed sessions.
         'exercise' => [

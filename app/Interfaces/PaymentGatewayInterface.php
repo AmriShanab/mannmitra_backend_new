@@ -26,6 +26,11 @@ interface PaymentGatewayInterface
     public function fetchCapturedPayment(string $orderId);
 
     /**
+     * Whether a recent payment attempt on the order is still undecided.
+     */
+    public function hasPendingPayment(string $orderId);
+
+    /**
      * Fully refund a captured payment to its original payment method.
      * Returns ['id' => refundId, 'status' => ...]; throws if the gateway rejects it.
      */

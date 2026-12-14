@@ -110,6 +110,16 @@ Route::prefix('v1')->group(function () {
                 Route::get('/my-schedule', 'mySchedule');
                 Route::post('/{id}/accept', 'accept');
                 Route::post('/{id}/cancel-decision', 'decideCancellation');
+                Route::post('/{id}/therapist-cancel', 'therapistCancel');
+            });
+        });
+
+        Route::controller(\App\Http\Controllers\TherapistController::class)->group(function () {
+            Route::get('/therapists', 'index');
+            Route::get('/therapists/{id}/slots', 'slots')->whereNumber('id');
+            Route::middleware('role:doctor')->group(function () {
+                Route::get('/therapist/me', 'me');
+                Route::put('/therapist/me', 'update');
             });
         });
 

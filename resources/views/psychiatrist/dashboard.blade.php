@@ -78,6 +78,7 @@
         <nav class="pt-nav">
             <button type="button" class="on" id="tab-dashboard" onclick="switchTab('dashboard')"><i class="fas fa-table-columns"></i> Dashboard</button>
             <button type="button" id="tab-schedule" onclick="switchTab('schedule')"><i class="fas fa-calendar-check"></i> Full schedule</button>
+            <button type="button" id="tab-availability" onclick="switchTab('availability')"><i class="fas fa-user-pen"></i> My availability</button>
         </nav>
 
         <div class="pt-right">
@@ -144,6 +145,13 @@
             <div id="cancel-container"></div>
         </section>
 
+        <section class="card" style="margin-bottom:18px">
+            <div class="card-head">
+                <h2 class="card-title"><i class="fas fa-calendar-check"></i> Upcoming sessions</h2>
+            </div>
+            <div id="upcoming-container"><div class="loading">Loading…</div></div>
+        </section>
+
         <div class="grid-7-5">
             <section class="card">
                 <div class="card-head">
@@ -178,6 +186,23 @@
         <div id="calendar"></div>
     </div>
 
+    {{-- ── AVAILABILITY VIEW ── --}}
+    <div id="view-availability" class="hidden">
+        <section class="card">
+            <div class="card-head">
+                <h2 class="card-title"><i class="fas fa-user-pen"></i> My profile and weekly hours</h2>
+            </div>
+            <p style="margin-bottom:14px">Patients can book you only after you save at least one working day. Times are Indian Standard Time.</p>
+            <form id="profile-form" onsubmit="saveProfile(event)" style="display:grid;gap:10px;max-width:640px">
+                <label>Qualification <input id="pf-qualification" maxlength="150" style="width:100%;padding:8px"></label>
+                <label>Languages you speak <input id="pf-languages" maxlength="150" style="width:100%;padding:8px"></label>
+                <label>Short introduction <textarea id="pf-bio" maxlength="600" rows="3" style="width:100%;padding:8px"></textarea></label>
+                <div id="pf-hours" style="display:grid;gap:8px"></div>
+                <div><button type="submit" class="btn btn-primary">Save</button></div>
+            </form>
+        </section>
+    </div>
+
 </main>
 
 <script>
@@ -196,7 +221,92 @@
         loadAgenda();
         loadCancelRequests();
         setInterval(loadCancelRequests, 60000);
+        loadUpcoming();
+        setInterval(loadUpcoming, 60000);
     });
+
+    // PROFILE AND HOURS
+    const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+    async function loadProfile() {
+        document.getElementById('pf-hours').innerHTML = DAYS.map((name, i) => `
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+                <label style="width:130px"><input type="checkbox" id="day-${i}"> ${name}</label>
+                <input type="time" id="start-${i}" value="10:00"> to <input type="time" id="end-${i}" value="18:00">
+            </div>`).join('');
+        const res = await fetch(`${API_BASE}/therapist/me`, { headers: HEADERS });
+        const json = await res.json();
+        if (!json.status) return;
+        ['qualification', 'languages', 'bio'].forEach(k => document.getElementById(`pf-${k}`).value = json.data[k]);
+        json.data.hours.forEach(h => {
+            document.getElementById(`day-${h.weekday}`).checked = true;
+            document.getElementById(`start-${h.weekday}`).value = h.start;
+            document.getElementById(`end-${h.weekday}`).value = h.end;
+        });
+    }
+
+    async function saveProfile(event) {
+        event.preventDefault();
+        const body = {
+            qualification: document.getElementById('pf-qualification').value,
+            languages: document.getElementById('pf-languages').value,
+            bio: document.getElementById('pf-bio').value,
+            hours: DAYS.map((_, i) => i)
+                .filter(i => document.getElementById(`day-${i}`).checked)
+                .map(i => ({ weekday: i, start: document.getElementById(`start-${i}`).value, end: document.getElementById(`end-${i}`).value }))
+        };
+        try {
+            const res = await fetch(`${API_BASE}/therapist/me`, {
+                method: 'PUT',
+                headers: { ...HEADERS, 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+            const json = await res.json();
+            MM.toast(json.status ? 'Saved.' : (json.message || 'Could not save.'), json.status ? 'success' : 'error');
+        } catch (e) {
+            MM.toast('Network error. Please check your connection and try again.', 'error');
+        }
+    }
+
+    // UPCOMING SESSIONS
+    async function loadUpcoming() {
+        const container = document.getElementById('upcoming-container');
+        try {
+            const res = await fetch(`${API_BASE}/appointments/my-schedule`, { headers: HEADERS });
+            const json = await res.json();
+            const list = (json.status ? json.data : [])
+                .filter(a => a.status === 'confirmed' && new Date(a.scheduled_at.replace(' ', 'T')) > new Date());
+            container.innerHTML = list.length ? list.map(apt => `
+                <div class="row-item">
+                    <div class="row-main">
+                        <div class="row-title">${escHtml(apt.user.name)}</div>
+                        <div class="row-meta">
+                            <span><i class="far fa-clock"></i>${escHtml(new Date(apt.scheduled_at.replace(' ', 'T')).toLocaleString('en-US', {weekday:'short', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'}))}</span>
+                            ${apt.notes ? `<span>${escHtml(apt.notes)}</span>` : ''}
+                        </div>
+                    </div>
+                    <div class="row-actions">
+                        <button onclick="cancelSession('${escHtml(apt.appointment_id)}')" class="btn">Cancel &amp; refund</button>
+                    </div>
+                </div>`).join('') : '<div class="empty"><h5>No upcoming sessions</h5></div>';
+        } catch (e) {
+            console.error(e);
+        }
+    }
+
+    async function cancelSession(id) {
+        const ok = await MM.confirm('Cancel this session? The patient is refunded in full.', { title: 'Cancel session', okText: 'Cancel & refund', danger: true });
+        if (!ok) return;
+        try {
+            const res = await fetch(`${API_BASE}/appointments/${encodeURIComponent(id)}/therapist-cancel`, { method: 'POST', headers: HEADERS });
+            const json = await res.json();
+            MM.toast(json.status ? 'Cancelled. The refund has been started.' : (json.message || 'Something went wrong.'), json.status ? 'success' : 'error');
+            loadUpcoming();
+            loadAgenda();
+        } catch (e) {
+            MM.toast('Network error. Please check your connection and try again.', 'error');
+        }
+    }
 
     // TABS
     let calendarInitialized = false;
@@ -205,7 +315,13 @@
         document.querySelectorAll('.pt-nav button').forEach(el => el.classList.remove('on'));
         document.getElementById(`tab-${tab}`).classList.add('on');
 
-        if (tab === 'dashboard') {
+        document.getElementById('view-availability').classList.toggle('hidden', tab !== 'availability');
+
+        if (tab === 'availability') {
+            document.getElementById('view-dashboard').classList.add('hidden');
+            document.getElementById('view-schedule').classList.add('hidden');
+            loadProfile();
+        } else if (tab === 'dashboard') {
             document.getElementById('view-dashboard').classList.remove('hidden');
             document.getElementById('view-schedule').classList.add('hidden');
             loadPendingRequests();

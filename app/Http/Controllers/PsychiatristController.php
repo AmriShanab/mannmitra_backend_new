@@ -26,7 +26,7 @@ class PsychiatristController extends Controller
         }
 
         // A finished appointment can't be re-entered (e.g. via the Back button or an old link).
-        if (in_array($appointment->status, ['completed', 'closed', 'cancelled', 'expired'])) {
+        if (in_array($appointment->status, ['pending_payment', 'completed', 'closed', 'cancelled', 'expired'])) {
             return redirect()->route('psychiatrist.dashboard');
         }
 

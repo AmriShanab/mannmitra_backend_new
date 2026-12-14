@@ -33,7 +33,7 @@ class RealtimeService
 
         if ($kind === self::KIND_CALL) {
             $appointment = Appointment::where('meeting_link', $room)->first();
-            if (!$appointment || in_array($appointment->status, ['expired', 'closed', 'cancelled', 'completed'], true)) {
+            if (!$appointment || in_array($appointment->status, ['pending_payment', 'expired', 'closed', 'cancelled', 'completed'], true)) {
                 return null;
             }
             if ((int) $appointment->user_id === (int) $user->id) return 'user';

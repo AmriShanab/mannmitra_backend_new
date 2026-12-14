@@ -64,6 +64,7 @@ class SleepWinddownTest extends TestCase
             public function verifyPayment($a) { return true; }
             public function fetchOrder(string $id) { return self::$orders[$id]; }
             public function fetchCapturedPayment(string $id) { return null; }
+            public function hasPendingPayment(string $id) { return false; }
             public function refundPayment(string $paymentId, array $notes = []) { return ['id' => 'rfnd_test', 'status' => 'processed']; }
         });
 

@@ -28,6 +28,7 @@ class AppointmentPaymentTest extends TestCase
         $this->gateway = new class implements PaymentGatewayInterface {
             public array $orders = [];
             public array $captured = [];
+            public array $pending = [];
             public array $refunded = [];
             public function createOrder($amount, $currency, array $notes = [])
             {
@@ -38,6 +39,7 @@ class AppointmentPaymentTest extends TestCase
             public function verifyPayment($attributes) { return true; }
             public function fetchOrder(string $orderId) { return $this->orders[$orderId]; }
             public function fetchCapturedPayment(string $orderId) { return $this->captured[$orderId] ?? null; }
+            public function hasPendingPayment(string $id) { return in_array($id, $this->pending, true); }
             public function refundPayment(string $paymentId, array $notes = [])
             {
                 $this->refunded[] = $paymentId;

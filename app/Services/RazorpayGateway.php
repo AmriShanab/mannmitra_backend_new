@@ -77,6 +77,18 @@ class RazorpayGateway implements PaymentGatewayInterface
         return null;
     }
 
+    public function hasPendingPayment(string $orderId)
+    {
+        foreach ($this->api->order->fetch($orderId)->payments()['items'] ?? [] as $payment) {
+            // Attempts left open longer than this have been abandoned.
+            if (in_array($payment['status'], ['created', 'authorized'], true) && $payment['created_at'] > time() - 900) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function fetchOrder(string $orderId)
     {
         $order = $this->api->order->fetch($orderId)->toArray();

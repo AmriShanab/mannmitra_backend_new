@@ -30,6 +30,7 @@ class ListenerTicketTest extends TestCase
             public function verifyPayment($attributes) { return true; }
             public function fetchOrder(string $orderId) { return []; }
             public function fetchCapturedPayment(string $orderId) { return null; }
+            public function hasPendingPayment(string $id) { return false; }
             public function refundPayment(string $paymentId, array $notes = [])
             {
                 if ($this->fail) {

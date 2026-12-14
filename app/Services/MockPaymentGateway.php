@@ -16,6 +16,9 @@ class MockPaymentGateway implements PaymentGatewayInterface {
     public function fetchCapturedPayment(string $orderId) {
         return null;
     }
+    public function hasPendingPayment(string $orderId) {
+        return false;
+    }
     public function fetchOrder(string $orderId) {
         return ['id' => $orderId, 'amount' => 0, 'currency' => 'INR', 'status' => 'paid', 'notes' => []];
     }

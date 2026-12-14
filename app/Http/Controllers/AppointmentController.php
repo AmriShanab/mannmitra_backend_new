@@ -24,11 +24,12 @@ class AppointmentController extends Controller
         $request->validate([
             'scheduled_at' => 'required|date|after:now',
             'notes' => 'nullable|string|max:2000',
-            'mode' => 'nullable|in:video,audio'
+            'mode' => 'nullable|in:video,audio',
+            'psychiatrist_id' => 'nullable|integer',
         ]);
 
         try {
-            $booking = $this->appointementService->startBooking(Auth::user(), $request->only('scheduled_at', 'notes', 'mode'));
+            $booking = $this->appointementService->startBooking(Auth::user(), $request->only('scheduled_at', 'notes', 'mode', 'psychiatrist_id'));
         } catch (\Throwable $th) {
             if ($th->getCode() === 409) {
                 return response()->json(['status' => false, 'message' => $th->getMessage()], 409);
@@ -64,7 +65,7 @@ class AppointmentController extends Controller
     /** An unpaid or recently refunded booking, if any. */
     public function current()
     {
-        return response()->json(['status' => true, 'data' => $this->appointementService->currentAttention(Auth::id())]);
+        return response()->json(['status' => true, 'data' => $this->appointementService->currentAttention(Auth::id())?->load('psychiatrist:id,name')]);
     }
 
     public function paymentSuccess(Request $request)
@@ -103,7 +104,13 @@ class AppointmentController extends Controller
             return response()->json(['status' => false, 'message' => 'This booking was no longer available, so your payment is being refunded.'], 409);
         }
 
-        return response()->json(['status' => true, 'message' => 'Payment verified. Appointment is now waiting for a doctor.', 'data' => $appointment]);
+        return response()->json([
+            'status' => true,
+            'message' => $appointment->status === 'confirmed'
+                ? 'Payment verified. Your appointment is confirmed.'
+                : 'Payment verified. Appointment is now waiting for a doctor.',
+            'data' => $appointment->load('psychiatrist:id,name'),
+        ]);
     }
     
     private function getMaskedName($user)
@@ -131,10 +138,22 @@ class AppointmentController extends Controller
         try {
             $doctor = Auth::user();
             $appointment = $this->appointementService->acceptRequest($id, $doctor->id);
+            $this->appointementService->notifyPatient($appointment, 'appointment_accepted');
 
             return response()->json(['status' => true, 'message' => 'Appointment confirmed.', 'data' => $appointment]);
         } catch (\Exception $e) {
             return response()->json(['status' => false, 'message' => $e->getMessage()], 400);
+        }
+    }
+
+    public function therapistCancel($id)
+    {
+        try {
+            $appointment = $this->appointementService->cancelByTherapist($id, Auth::id());
+
+            return response()->json(['status' => true, 'data' => $appointment]);
+        } catch (\Exception $e) {
+            return $this->cancelError($e);
         }
     }
 
@@ -209,7 +228,7 @@ class AppointmentController extends Controller
             return response()->json(['status' => false, 'message' => 'Unauthorized'], 403);
         }
 
-        if (in_array($appointment->status, ['expired', 'closed', 'cancelled'])) {
+        if (in_array($appointment->status, ['pending_payment', 'expired', 'closed', 'cancelled'])) {
             return response()->json([
                 'status' => false, 
                 'message' => 'This appointment has expired or is no longer active.'
