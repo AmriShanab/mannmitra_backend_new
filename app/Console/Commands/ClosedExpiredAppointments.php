@@ -29,8 +29,10 @@ class ClosedExpiredAppointments extends Command
     {
         $today = Carbon::today();
         
+        // A paid request nobody accepted stays "pending" until it has been refunded.
         $appointments = Appointment::where('scheduled_at', '<', $today)
-                                    ->whereIn('status', ['pending', 'confirmed'])
+                                    ->where(fn ($q) => $q->where('status', 'confirmed')
+                                        ->orWhere(fn ($p) => $p->where('status', 'pending')->whereNull('razorpay_payment_id')))
                                     ->update(['status' => 'closed']);
 
         // Bookings whose payment was never completed (abandoned checkout) free themselves up.

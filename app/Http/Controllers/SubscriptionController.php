@@ -125,6 +125,7 @@ class SubscriptionController extends Controller
 
         if ($request->input('event') === 'order.paid') {
             $this->confirmTicketOrder($request);
+            $this->confirmAppointmentOrder($request);
         }
 
         return response()->json(['status' => true]);
@@ -144,6 +145,22 @@ class SubscriptionController extends Controller
         if ($ticket && (int) ($order['amount'] ?? 0) === $price * 100) {
             // A failure throws, so Razorpay gets an error and retries.
             app(\App\Services\TicketService::class)->processPayment($ticket->ticket_id, $paymentId, $price);
+        }
+    }
+
+    /** Appointments: same backstop. The service ignores repeats and refunds late payments. */
+    private function confirmAppointmentOrder(Request $request): void
+    {
+        $order = $request->input('payload.order.entity', []);
+        $paymentId = $request->input('payload.payment.entity.id');
+        if (($order['notes']['type'] ?? null) !== 'appointment' || !$paymentId) {
+            return;
+        }
+
+        $appointment = \App\Models\Appointment::where('razorpay_order_id', $order['id'] ?? '')->first();
+        if ($appointment && !$appointment->razorpay_payment_id) {
+            // A failure throws, so Razorpay gets an error and retries.
+            app(\App\Services\AppointmentService::class)->processPayment($appointment->appointment_id, $paymentId);
         }
     }
 

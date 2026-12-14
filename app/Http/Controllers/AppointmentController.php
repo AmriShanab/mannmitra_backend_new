@@ -27,36 +27,44 @@ class AppointmentController extends Controller
             'mode' => 'nullable|in:video,audio'
         ]);
 
-        $user = Auth::user();
-        
-        $amountInPaise = (int) config('services.pricing.appointment') * 100;
-
         try {
-            $order = $this->paymentGateway->createOrder($amountInPaise, 'INR', [
-                'type' => 'appointment',
-                'user_id' => (string) $user->id,
-            ]);
-
-            $appointment = $this->appointementService->createRequest($user, $request->all(), $order['id']);
-
-            return response()->json([
-                'status' => true, 
-                'message' => 'Appointment request created successfully',
-                'data' => [
-                    'appointment' => $appointment,
-                    'razorpay_checkout' => [
-                        'order_id' => $order['id'],
-                        'amount' => $amountInPaise,
-                        'currency' => 'INR',
-                        'key' => config('services.razorpay.key')
-                    ]
-                ]
-            ], 201);
-            
+            $booking = $this->appointementService->startBooking(Auth::user(), $request->only('scheduled_at', 'notes', 'mode'));
         } catch (\Throwable $th) {
+            if ($th->getCode() === 409) {
+                return response()->json(['status' => false, 'message' => $th->getMessage()], 409);
+            }
             \Illuminate\Support\Facades\Log::error('Appointment create failed: ' . $th->getMessage());
             return response()->json(['status' => false, 'message' => 'Unable to start payment. Please try again.'], 502);
         }
+
+        return response()->json([
+            'status' => true,
+            'message' => 'Appointment request created successfully',
+            'data' => [
+                'appointment' => $booking['appointment'],
+                'razorpay_checkout' => [
+                    'order_id' => $booking['order_id'],
+                    'amount' => $booking['amount'],
+                    'currency' => 'INR',
+                    'key' => config('services.razorpay.key')
+                ]
+            ]
+        ], 201);
+    }
+
+    /** Price and refund rule, shown before the patient pays. */
+    public function info()
+    {
+        return response()->json(['status' => true, 'data' => [
+            'price' => $this->appointementService->price(),
+            'refund_hours' => $this->appointementService->refundHours(),
+        ]]);
+    }
+
+    /** An unpaid or recently refunded booking, if any. */
+    public function current()
+    {
+        return response()->json(['status' => true, 'data' => $this->appointementService->currentAttention(Auth::id())]);
     }
 
     public function paymentSuccess(Request $request)
@@ -89,6 +97,10 @@ class AppointmentController extends Controller
             $appointment = $this->appointementService->processPayment($request->appointment_id, $request->payment_id);
         } catch (\Exception $e) {
             return response()->json(['status' => false, 'message' => $e->getMessage()], 409);
+        }
+
+        if ($appointment->status === 'cancelled' && $appointment->refund_id) {
+            return response()->json(['status' => false, 'message' => 'This booking was no longer available, so your payment is being refunded.'], 409);
         }
 
         return response()->json(['status' => true, 'message' => 'Payment verified. Appointment is now waiting for a doctor.', 'data' => $appointment]);
@@ -139,9 +151,11 @@ class AppointmentController extends Controller
             return response()->json([
                 'status' => true,
                 'result' => $out['result'],
-                'message' => $out['result'] === 'cancelled'
-                    ? 'Appointment cancelled. Your refund will reach you in 3 to 4 days.'
-                    : 'Cancellation requested. Your psychiatrist will confirm it.',
+                'message' => match ($out['result']) {
+                    'cancelled' => 'Appointment cancelled. Your refund will reach you in 3 to 4 days.',
+                    'discarded' => 'Booking cancelled. You were not charged.',
+                    default => 'Cancellation requested. Your psychiatrist will confirm it.',
+                },
                 'data' => $appointment,
             ]);
         } catch (\Exception $e) {

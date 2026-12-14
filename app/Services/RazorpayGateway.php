@@ -66,6 +66,17 @@ class RazorpayGateway implements PaymentGatewayInterface
         return ['id' => $refund['id'], 'status' => $refund['status'] ?? 'pending'];
     }
 
+    public function fetchCapturedPayment(string $orderId)
+    {
+        foreach ($this->api->order->fetch($orderId)->payments()['items'] ?? [] as $payment) {
+            if ($payment['status'] === 'captured') {
+                return $payment['id'];
+            }
+        }
+
+        return null;
+    }
+
     public function fetchOrder(string $orderId)
     {
         $order = $this->api->order->fetch($orderId)->toArray();

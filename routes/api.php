@@ -97,6 +97,8 @@ Route::prefix('v1')->group(function () {
         Route::prefix('appointments')->controller(AppointmentController::class)->group(function () {
             Route::post('/create', 'createAppointment')->middleware('throttle:payments');
             Route::post('/pay-confirm', 'paymentSuccess');
+            Route::get('/info', 'info');
+            Route::get('/current', 'current');
             Route::post('/{id}/cancel-request', 'requestCancellation');
             Route::get('/{id}/join', 'getJoinDetails');
             Route::get('/my-history', 'getAppointmentsOfUser');

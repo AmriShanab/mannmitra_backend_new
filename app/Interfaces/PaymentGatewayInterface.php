@@ -21,6 +21,11 @@ interface PaymentGatewayInterface
     public function fetchOrder(string $orderId);
 
     /**
+     * The id of the captured payment on an order, or null if it has not been paid.
+     */
+    public function fetchCapturedPayment(string $orderId);
+
+    /**
      * Fully refund a captured payment to its original payment method.
      * Returns ['id' => refundId, 'status' => ...]; throws if the gateway rejects it.
      */

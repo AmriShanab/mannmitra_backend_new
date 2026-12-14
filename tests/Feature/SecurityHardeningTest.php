@@ -27,6 +27,7 @@ class SecurityHardeningTest extends TestCase
             public function createOrder($amount, $currency, array $notes = []) { return ['id' => 'order_' . Str::random(6), 'amount' => $amount, 'currency' => 'INR']; }
             public function verifyPayment($attributes) { return true; }
             public function fetchOrder(string $orderId) { return []; }
+            public function fetchCapturedPayment(string $orderId) { return null; }
             public function refundPayment(string $paymentId, array $notes = []) { return ['id' => 'rfnd_1', 'status' => 'processed']; }
         });
     }

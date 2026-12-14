@@ -91,6 +91,7 @@
         <li><strong>Cancelling a confirmed appointment:</strong> call your psychiatrist using the number shown on the appointment in the app and ask to cancel. The appointment is cancelled only if the psychiatrist allows it. After your call, tap "Request cancellation" in the app so the psychiatrist can confirm it.</li>
         <li><strong>Refund:</strong> once the psychiatrist allows the cancellation, you get a full refund to the original payment method. We start the refund immediately and it reaches you within <strong>3 to 4 working days</strong>, depending on your bank.</li>
         <li>If your appointment has not yet been accepted by a psychiatrist, you can cancel it in the app at any time before it starts and it is refunded automatically in the same way.</li>
+        <li>If no psychiatrist accepts your paid appointment request, we cancel it and refund you in full automatically, normally {{ (int) config('services.pricing.appointment_refund_hours', 2) }} hours before the session.</li>
         <li>If the psychiatrist does not allow the cancellation, the appointment stays scheduled. There is no refund for missed appointments or for sessions already delivered.</li>
         <li>If we or the psychiatrist cancel or fail to attend, you get a full refund or a free reschedule.</li>
         {{-- Restore when subscriptions are re-enabled:

@@ -27,6 +27,9 @@ Schedule::command('app:send-appointment-reminders')->everyMinute()->withoutOverl
 // Every minute: refund paid listener requests that no listener accepted in time.
 Schedule::command('app:refund-unanswered-tickets')->everyMinute()->withoutOverlapping();
 
+// Recover unreported appointment payments and refund requests no therapist accepted.
+Schedule::command('app:reconcile-appointments')->everyFiveMinutes()->withoutOverlapping();
+
 // Process queued jobs (push notifications, reminders, journals) automatically every minute via cron.
 Schedule::command('queue:work --stop-when-empty --max-time=55')
     ->everyMinute()

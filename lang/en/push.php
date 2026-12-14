@@ -6,6 +6,8 @@ return [
     'listener_joined_body' => 'Your listener is here. Open the app to start chatting.',
     'ticket_refunded_title' => 'Your payment is being refunded',
     'ticket_refunded_body' => 'No listener was available in time, so we have refunded you in full.',
+    'appointment_refunded_title' => 'Your appointment payment is being refunded',
+    'appointment_refunded_body' => 'We could not confirm a therapist for your booking, so we have refunded you in full.',
     'reminder_title' => 'Your session starts in 30 minutes ⏰',
     'reminder_body' => 'Your session starts at :time. Open the app to join.',
     'reminder_body_doctor' => 'Your session with Dr. :doctor starts at :time. Open the app to join.',

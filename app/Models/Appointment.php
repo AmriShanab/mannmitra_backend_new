@@ -23,6 +23,7 @@ class Appointment extends Model
         'refund_id',
         'refund_status',
         'refund_initiated_at',
+        'paid_at',
     ];
 
     /**

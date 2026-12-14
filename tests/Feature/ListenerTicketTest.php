@@ -29,6 +29,7 @@ class ListenerTicketTest extends TestCase
             public function createOrder($amount, $currency, array $notes = []) { return ['id' => 'order_' . (++$this->orders), 'amount' => $amount]; }
             public function verifyPayment($attributes) { return true; }
             public function fetchOrder(string $orderId) { return []; }
+            public function fetchCapturedPayment(string $orderId) { return null; }
             public function refundPayment(string $paymentId, array $notes = [])
             {
                 if ($this->fail) {
