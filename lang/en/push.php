@@ -144,4 +144,6 @@ return [
         ['title' => 'Your safe space is waiting 🛡️', 'body' => 'Whenever you need a moment to reflect or vent, MannMitra is here for you.'],
         ['title' => 'Hello again 👋', 'body' => 'It\'s been a little while! Take 10 seconds to log your mood and reconnect with yourself.'],
     ],
+    'app_update_title' => 'A new MannMitra update is here 💙',
+    'app_update_body' => 'Please update the app from Google Play for the latest improvements and fixes.',
 ];

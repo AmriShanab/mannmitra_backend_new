@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use App\Models\WhatsappMessage;
@@ -34,7 +35,36 @@ class WhatsAppController extends Controller
         }
 
         $senderId = $message['chat_id'] ?? $message['from'] ?? null;
+        if (!is_string($senderId) || $senderId === '' || str_ends_with($senderId, '@g.us')) {
+            return response()->json(['status' => 'ignored', 'reason' => 'No private sender']);
+        }
 
+        // Whapi retries slow webhooks; answer each message only once.
+        $messageId = $message['id'] ?? null;
+        if (is_string($messageId) && $messageId !== ''
+            && !Cache::add('whapi:msg:' . $messageId, 1, now()->addHours(6))) {
+            return response()->json(['status' => 'ignored', 'reason' => 'Duplicate delivery']);
+        }
+
+        // Acknowledge Whapi immediately; the AI work runs after the response is sent.
+        dispatch(function () use ($message, $senderId) {
+            try {
+                $this->processMessage($message, $senderId);
+            } catch (\Throwable $e) {
+                Log::error('WhatsApp processing failed: ' . $e->getMessage());
+            }
+        })->afterResponse();
+
+        return response()->json(['status' => 'accepted']);
+    }
+
+    private const FALLBACK_BUSY = "I'm having a little trouble right now, but I'm here for you. Please try again in a few minutes. 💙\nमुझे अभी थोड़ी दिक्कत हो रही है, कृपया कुछ मिनट बाद फिर लिखें। 💙";
+    private const FALLBACK_VOICE = "I couldn't catch that voice message. Could you send it again or type it out? 💙\nमैं आपका वॉइस मैसेज समझ नहीं पाया, कृपया दोबारा भेजें या लिखकर बताएं। 💙";
+    private const FALLBACK_TYPE = "I can read text and voice messages. Please tell me in words how you're feeling. 💙\nमैं टेक्स्ट और वॉइस मैसेज समझ सकता हूँ, कृपया शब्दों में बताएं कि आप कैसा महसूस कर रहे हैं। 💙";
+    private const UNSUPPORTED_TYPES = ['image', 'video', 'document', 'sticker', 'gif', 'short', 'location', 'live_location', 'contact', 'contact_list'];
+
+    private function processMessage(array $message, string $senderId): void
+    {
         $type = $message['type'] ?? 'text';
         $userText = null;
         $isVoice = false;
@@ -45,13 +75,19 @@ class WhatsAppController extends Controller
             $isVoice = true;
             $audioObj = $message['audio'] ?? $message['voice'] ?? null;
             if ($audioObj) {
-                Log::info("Audio object found, downloading and transcribing...");
                 $userText = $this->transcribeAudio($audioObj);
             }
+            if (!$userText) {
+                $this->sendWhatsAppMessage($senderId, self::FALLBACK_VOICE);
+                return;
+            }
+        } elseif (in_array($type, self::UNSUPPORTED_TYPES, true)) {
+            $this->sendWhatsAppMessage($senderId, self::FALLBACK_TYPE);
+            return;
         }
 
         if (!$userText) {
-            return response()->json(['status' => 'ignored', 'reason' => 'Not a text or recognized audio message']);
+            return;
         }
 
         $cleanNumber = explode('@', $senderId)[0];
@@ -66,8 +102,13 @@ class WhatsAppController extends Controller
 
         $aiResponseText = $this->getOpenAiResponse($cleanNumber);
 
+        if ($aiResponseText === null) {
+            $this->sendWhatsAppMessage($senderId, self::FALLBACK_BUSY);
+            return;
+        }
+
         // Do not log message bodies (private conversations).
-        Log::info('3. OpenAI replied (' . mb_strlen((string) $aiResponseText) . ' chars)');
+        Log::info('3. OpenAI replied (' . mb_strlen($aiResponseText) . ' chars)');
 
         WhatsappMessage::create([
             'phone_number' => $cleanNumber,
@@ -85,8 +126,6 @@ class WhatsAppController extends Controller
         } else {
             $this->sendWhatsAppMessage($senderId, $aiResponseText);
         }
-
-        return response()->json(['status' => 'success']);
     }
 
     private function transcribeAudio($audioObj)
@@ -126,7 +165,7 @@ class WhatsAppController extends Controller
             return null;
         }
 
-        return app(\App\Ai\AiClient::class)->transcribe('whatsapp.transcribe', null, 'audio.ogg', 'en', $fileContent);
+        return app(\App\Ai\AiClient::class)->transcribe('whatsapp.transcribe', null, 'audio.ogg', null, $fileContent);
     }
 
     private function generateVoice($text)
@@ -134,7 +173,7 @@ class WhatsAppController extends Controller
         return app(\App\Ai\AiClient::class)->speak('whatsapp.speak', $text);
     }
 
-    private function getOpenAiResponse($phoneNumber)
+    private function getOpenAiResponse($phoneNumber): ?string
     {
         $systemPrompt = "You are Mann Mitra, a supportive, warm, and non-judgmental mental health companion and friend on WhatsApp. You exist EXCLUSIVELY to discuss emotions, mental health, and daily well-being.
         
@@ -170,7 +209,7 @@ class WhatsAppController extends Controller
             return app(\App\Ai\AiClient::class)->chatMessages('whatsapp.chat', $openAiMessages, \App\Ai\AiClient::TIER_MINI, 0.7, 100);
         } catch (\Throwable $e) {
             Log::error('OpenAI Error: ' . $e->getMessage());
-            return 'I am having trouble thinking right now. Please try again later.';
+            return null;
         }
     }
 

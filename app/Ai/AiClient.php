@@ -137,7 +137,7 @@ class AiClient
     /**
      * Speech-to-text. Returns null on failure so callers can degrade gracefully.
      */
-    public function transcribe(string $feature, ?string $filePath, string $fileName, string $language = 'en', ?string $contents = null): ?string
+    public function transcribe(string $feature, ?string $filePath, string $fileName, ?string $language = 'en', ?string $contents = null): ?string
     {
         $model = config('openai.models.transcribe');
         $started = microtime(true);
@@ -147,10 +147,10 @@ class AiClient
             $response = Http::withToken(config('openai.api_key'))
                 ->timeout(45)
                 ->attach('file', $contents ?? file_get_contents($filePath), $fileName)
-                ->post(self::BASE_URL . '/audio/transcriptions', [
+                ->post(self::BASE_URL . '/audio/transcriptions', array_filter([
                     'model' => $model,
-                    'language' => $language,
-                ]);
+                    'language' => $language, // null = auto-detect
+                ], fn ($v) => $v !== null));
             $httpStatus = $response->status();
             $response->throw();
 
