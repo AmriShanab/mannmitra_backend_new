@@ -10,7 +10,7 @@ body { overflow: hidden; }
 .ch-status { display: flex; align-items: center; gap: 7px; font-size: .78rem; color: var(--ok); font-weight: 700; }
 .ticket-badge { padding: 5px 12px; border-radius: 999px; background: var(--soft); border: 1px solid var(--line); color: var(--muted); font-size: .74rem; font-weight: 800; letter-spacing: .04em; }
 
-.chat-body { flex: 1; min-height: 0; display: flex; }
+.chat-body { flex: 1; min-height: 0; display: flex; position: relative; }
 .chat-messages {
     flex: 1; overflow-y: auto; padding: 28px 24px; display: flex; flex-direction: column; gap: 10px;
     background:
@@ -24,6 +24,8 @@ body { overflow: hidden; }
 .system-note span { display: inline-block; padding: 5px 16px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); color: var(--muted); font-size: .76rem; font-weight: 700; box-shadow: var(--shadow-sm); }
 
 .message-wrapper { display: flex; flex-direction: column; gap: 4px; animation: pop .22s ease-out; }
+.message-wrapper.quiet { animation: none; }
+.message-wrapper.grouped { margin-top: -6px; }
 @keyframes pop { from { opacity: 0; transform: translateY(8px); } }
 .message-wrapper.mine { align-items: flex-end; }
 .message-wrapper.theirs { align-items: flex-start; }
@@ -33,6 +35,39 @@ body { overflow: hidden; }
 .message-wrapper.theirs .message-bubble strong { color: var(--indigo); }
 html[data-theme="dark"] .message-wrapper.theirs .message-bubble strong { color: var(--sky); }
 .message-time { font-size: .7rem; color: var(--faint); font-weight: 600; padding: 0 6px; }
+/* One time per group of messages; a failed message always explains itself. */
+.message-wrapper[data-dyn]:not(.last) .message-time { display: none; }
+.message-wrapper.mine.grouped .message-bubble { border-top-right-radius: 6px; }
+.message-wrapper.theirs.grouped .message-bubble { border-top-left-radius: 6px; }
+.message-wrapper.mine:not(.last) .message-bubble { border-bottom-right-radius: 6px; }
+.message-wrapper.theirs:not(.last) .message-bubble { border-bottom-left-radius: 6px; }
+.message-status { font-size: .7rem; color: var(--faint); padding: 0 6px; margin-top: -2px; }
+.message-wrapper.mine:not(.last):not(.failed):not(.sending) .message-status { display: none; }
+.message-wrapper.mine.failed { cursor: pointer; }
+.message-wrapper.mine.failed .message-status { color: #e5484d; font-weight: 700; }
+.message-wrapper.mine.failed .message-time { display: none; }
+.message-wrapper.mine.sending .message-bubble { opacity: .75; }
+
+/* Typing indicator */
+.typing-wrap[hidden] { display: none; }
+.typing-bubble { display: inline-flex; gap: 5px; align-items: center; padding: 15px 18px; }
+.typing-bubble i { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); animation: typing-dot 1.1s infinite ease-in-out; }
+.typing-bubble i:nth-child(2) { animation-delay: .16s; }
+.typing-bubble i:nth-child(3) { animation-delay: .32s; }
+@keyframes typing-dot { 0%, 60%, 100% { transform: translateY(0); opacity: .45; } 30% { transform: translateY(-5px); opacity: 1; } }
+.ch-status.typing { color: var(--indigo); }
+.ch-status.warn { color: #d97706; }
+.ch-status.off { color: var(--faint); }
+.ch-status.warn .online-dot, .ch-status.off .online-dot { background: currentColor; box-shadow: none; animation: none; }
+
+/* "Latest" button while reading older messages */
+.jump-btn { position: absolute; right: 24px; bottom: 16px; z-index: 5; display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: .8rem; font-weight: 700; cursor: pointer; box-shadow: var(--shadow-sm); }
+.jump-btn[hidden] { display: none; }
+.jump-btn:hover { border-color: var(--sky); }
+
+@media (prefers-reduced-motion: reduce) {
+    .message-wrapper, .typing-bubble i { animation: none; }
+}
 
 .chat-footer { flex: 0 0 auto; padding: 14px 24px 18px; background: color-mix(in srgb, var(--card) 85%, transparent); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-top: 1px solid var(--line); padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
 .chat-input-row { max-width: 860px; margin: 0 auto; display: flex; gap: 12px; align-items: center; background: var(--bg); border: 1.5px solid var(--line); border-radius: 999px; padding: 6px 6px 6px 22px; transition: .15s; }

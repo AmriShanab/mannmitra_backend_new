@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Chat with {{ $ticket->user->name ?? 'User' }} | MannMitra</title>
     @include('partials.portal-head')
-    <link rel="stylesheet" href="{{ asset('css/mm-chat.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/mm-chat.css') }}?v=2">
 </head>
 <body>
 
@@ -22,7 +22,7 @@
 
             <div style="min-width:0">
                 <div class="ch-name">{{ $ticket->user->name ?? 'Guest User' }}</div>
-                <div class="ch-status"><span class="online-dot"></span> Active session</div>
+                <div class="ch-status" id="peer-status"><span class="online-dot"></span> Connecting…</div>
             </div>
         </div>
 
@@ -56,7 +56,12 @@
 
             {{-- Dynamically loaded history will appear here via JS --}}
 
+            <div class="message-wrapper theirs typing-wrap" id="typing-indicator" hidden aria-label="The user is typing">
+                <div class="message-bubble typing-bubble"><i></i><i></i><i></i></div>
+            </div>
+
         </div>
+        <button type="button" class="jump-btn" id="jump-btn" hidden><i class="fas fa-arrow-down"></i> <span>Latest</span></button>
     </div>
 
     {{-- ── FOOTER / INPUT ────────────────────────────────────── --}}
@@ -103,20 +108,41 @@ const inputHint    = document.getElementById('input-hint');
 const aiLoading    = document.getElementById('ai-loading');
 const aiList       = document.getElementById('ai-suggestions-list');
 const toast        = document.getElementById('toast');
+const statusEl     = document.getElementById('peer-status');
+const typingEl     = document.getElementById('typing-indicator');
+const jumpBtn      = document.getElementById('jump-btn');
 
 // ── Socket Setup ─────────────────────────────────────────────
 const socket = io(SOCKET_URL, { auth: { token: SOCKET_TOKEN } });
+let hasConnectedBefore = false;
+let peerPresent = null;      // null = the server did not say (older server)
+let peerWasHere = false;
+let peerTyping = false;
+let peerTypingTimer = null;
+
 // (Re)join on every connect so a dropped connection recovers by itself.
-socket.on('connect', () => socket.emit('join_room', TICKET_ID));
+socket.on('connect', () => {
+    socket.emit('join_room', TICKET_ID);
+    if (hasConnectedBefore) loadChatHistory(true); // anything missed while offline is in the database
+    hasConnectedBefore = true;
+    renderStatus();
+});
+socket.on('disconnect', () => { peerPresent = null; setPeerTyping(false); renderStatus(); });
 socket.on('connect_error', (err) => {
+    renderStatus();
     if (err.message === 'unauthorized') showToast("Session expired. Please reload this page.");
 });
 
-// Incoming messages from user (real-time)
+socket.on('presence', (d) => { peerPresent = !!(d && d.present); if (peerPresent) peerWasHere = true; else setPeerTyping(false); renderStatus(); });
+socket.on('peer_joined_chat', () => { peerPresent = true; peerWasHere = true; renderStatus(); });
+socket.on('peer_left_chat', () => { peerPresent = false; setPeerTyping(false); renderStatus(); });
+socket.on('peer_typing', (d) => setPeerTyping(!!(d && d.typing)));
+
+// Incoming messages from the user (real-time). The sender's clock is not trusted: show arrival time.
 socket.on('receive_message', (data) => {
     if (String(data.sender_id) !== String(USER_ID)) {
-        addMessage(data.message, 'theirs', data.timestamp || 'Just now');
-        // Fetch fresh AI suggestions when user sends a new message
+        setPeerTyping(false);
+        addMessage(data.message, 'theirs', new Date());
         fetchAiSuggestions(data.message);
     }
 });
@@ -127,11 +153,62 @@ socket.on('session_ended', () => {
     messageInput.placeholder = "This session has ended.";
     sendBtn.disabled = true;
     setHint("Session ended.", false);
+    setPeerTyping(false);
+    sessionEnded = true;
+    renderStatus();
     showToast("The user has left the session.");
 });
 
+let sessionEnded = false;
+
+// ── Header status & typing indicator ──────────────────────────
+function renderStatus() {
+    let text, cls;
+    if (sessionEnded)              { text = 'Session ended';       cls = 'off'; }
+    else if (!socket.connected)    { text = 'Connecting…';         cls = 'off'; }
+    else if (peerTyping)           { text = 'typing…';             cls = 'typing'; }
+    else if (peerPresent === null) { text = 'Connected';           cls = ''; }
+    else if (peerPresent)          { text = 'User is here';        cls = ''; }
+    else                           { text = peerWasHere ? 'User stepped away' : 'Waiting for user'; cls = 'warn'; }
+    statusEl.className = 'ch-status ' + cls;
+    statusEl.innerHTML = '<span class="online-dot"></span> ' + text;
+}
+
+function setPeerTyping(on) {
+    clearTimeout(peerTypingTimer);
+    peerTyping = on;
+    if (on) {
+        peerPresent = true; peerWasHere = true;
+        // If the "stopped" event is lost, the indicator must not stay forever.
+        peerTypingTimer = setTimeout(() => setPeerTyping(false), 6000);
+    }
+    typingEl.hidden = !on;
+    if (on) { messagesEl.appendChild(typingEl); stickToBottom(); }
+    renderStatus();
+}
+
+// What we send: "typing" at most every 3s while writing, "stopped" after a pause or on send.
+let typingSentAt = 0, typingIdleTimer = null;
+function announceTyping() {
+    if (!messageInput.value.trim()) return stopTyping();
+    if (Date.now() - typingSentAt >= 3000) {
+        typingSentAt = Date.now();
+        socket.emit('typing', { room: TICKET_ID, typing: true });
+    }
+    clearTimeout(typingIdleTimer);
+    typingIdleTimer = setTimeout(stopTyping, 3000);
+}
+function stopTyping() {
+    clearTimeout(typingIdleTimer);
+    if (!typingSentAt) return;
+    typingSentAt = 0;
+    socket.emit('typing', { room: TICKET_ID, typing: false });
+}
+messageInput.addEventListener('input', announceTyping);
+
 // ── Load Chat History ─────────────────────────────────────────
-async function loadChatHistory() {
+// reload=true: redraw from the database, keeping messages that are still unconfirmed.
+async function loadChatHistory(reload = false) {
     try {
         const res = await fetch(`/api/v1/listener/history/${TICKET_ID}`, {
             headers: {
@@ -141,32 +218,36 @@ async function loadChatHistory() {
             credentials: 'include'
         });
         const result = await res.json();
+        const rows = (result.status && result.data) ? result.data : [];
 
-        if (result.status && result.data && result.data.length > 0) {
-            result.data.forEach(msg => {
-                const type = (String(msg.sender_id) === String(USER_ID)) ? 'mine' : 'theirs';
-                const time = new Date(msg.created_at).toLocaleTimeString([], {
-                    hour: '2-digit', minute: '2-digit'
-                });
-                addMessage(msg.message, type, time);
+        if (reload) {
+            // A message we sent that the database already has must not be shown twice.
+            const pending = [...messagesEl.querySelectorAll('.message-wrapper.mine.sending, .message-wrapper.mine.failed')];
+            const keepFor = [];
+            const mine = rows.filter(m => String(m.sender_id) === String(USER_ID));
+            pending.forEach(el => {
+                const i = mine.findIndex(m => m.message === el.dataset.text && !m.used);
+                if (i >= 0) { mine[i].used = true; el.remove(); } else keepFor.push(el);
             });
-
-            // Generate suggestions based on last user message
-            const lastUserMsg = result.data
-                .filter(m => String(m.sender_id) !== String(USER_ID))
-                .pop();
-            if (lastUserMsg) {
-                fetchAiSuggestions(lastUserMsg.message);
-            } else {
-                fetchAiSuggestions("Hello, I need someone to talk to.");
-            }
-        } else {
-            // No history — show default suggestions
-            fetchAiSuggestions("Hello, I need someone to talk to.");
+            messagesEl.querySelectorAll('[data-dyn]').forEach(el => { if (!keepFor.includes(el)) el.remove(); });
+            lastMsg = null;
         }
+
+        rows.forEach(msg => {
+            const type = (String(msg.sender_id) === String(USER_ID)) ? 'mine' : 'theirs';
+            addMessage(msg.message, type, new Date(msg.created_at), { quiet: true });
+        });
+        // keep unconfirmed ones after the history
+        messagesEl.querySelectorAll('.message-wrapper.sending, .message-wrapper.failed').forEach(el => messagesEl.appendChild(el));
+        if (typingEl && !typingEl.hidden) messagesEl.appendChild(typingEl);
+        jumpToBottom();
+
+        if (reload) return;
+        const lastUserMsg = rows.filter(m => String(m.sender_id) !== String(USER_ID)).pop();
+        fetchAiSuggestions(lastUserMsg ? lastUserMsg.message : "Hello, I need someone to talk to.");
     } catch (err) {
         console.error("History load error:", err);
-        fetchAiSuggestions("Hello, I need someone to talk to.");
+        if (!reload) fetchAiSuggestions("Hello, I need someone to talk to.");
     }
 }
 
@@ -175,16 +256,18 @@ async function sendMessage() {
     const text = messageInput.value.trim();
     if (!text || messageInput.disabled) return;
 
-    const timestamp = new Date().toLocaleTimeString([], {
-        hour: '2-digit', minute: '2-digit'
-    });
-
     // 1. Show in UI immediately
-    addMessage(text, 'mine', timestamp);
+    const el = addMessage(text, 'mine', new Date(), { state: 'sending' });
     messageInput.value = '';
+    stopTyping();
     setHint("Press Enter to send", false);
+    jumpToBottom();
+    deliver(el, text);
+}
 
-    // 2. Persist first; only broadcast once the server accepted the message.
+// 2. Persist first; only broadcast once the server accepted the message.
+async function deliver(el, text) {
+    setState(el, 'sending');
     try {
         const res = await fetch('/api/v1/listener/messages', {
             method: 'POST',
@@ -199,17 +282,28 @@ async function sendMessage() {
         });
         if (!res.ok) throw new Error('HTTP ' + res.status);
 
+        setState(el, 'sent');
         socket.emit('send_message', {
             room: TICKET_ID,
             message: text,
             sender: USER_NAME,
             sender_id: USER_ID,
-            timestamp: timestamp
+            timestamp: new Date().toISOString()
         });
     } catch (err) {
         console.error("Send message error:", err);
-        showToast("Message could not be sent. Please try again.");
+        setState(el, 'failed');
+        showToast("Message could not be sent. Click it to try again.");
     }
+}
+
+function setState(el, state) {
+    el.classList.remove('sending', 'sent', 'failed');
+    el.classList.add(state);
+    const status = el.querySelector('.message-status');
+    if (status) status.innerHTML = state === 'failed' ? '<i class="fas fa-exclamation-circle"></i> Not sent · Click to retry'
+                                 : state === 'sending' ? '<i class="far fa-clock"></i>'
+                                 : '<i class="fas fa-check"></i>';
 }
 
 // ── End Session ───────────────────────────────────────────────
@@ -256,20 +350,75 @@ messageInput.addEventListener('keydown', (e) => {
 sendBtn.addEventListener('click', sendMessage);
 
 // ── Add Message to UI ─────────────────────────────────────────
-function addMessage(text, type, time = 'Just now') {
-    const wrapper = document.createElement('div');
-    wrapper.className = `message-wrapper ${type}`;
-    wrapper.innerHTML = `
-        <div class="message-bubble">${escapeHtml(text)}</div>
-        <span class="message-time">${time}</span>
-    `;
-    messagesEl.appendChild(wrapper);
-    scrollBottom();
+// Consecutive messages from one person (within 5 minutes) form a group: one time, round corners only at the ends.
+let lastMsg = null; // { el, type, date }
+
+function clock(date) {
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-function scrollBottom() {
-    messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: 'smooth' });
+function dayLabel(date) {
+    const today = new Date(); const y = new Date(); y.setDate(today.getDate() - 1);
+    if (date.toDateString() === today.toDateString()) return 'Today';
+    if (date.toDateString() === y.toDateString()) return 'Yesterday';
+    return date.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
 }
+
+function addMessage(text, type, date = new Date(), opts = {}) {
+    if (!(date instanceof Date) || isNaN(date)) date = new Date();
+
+    if (!lastMsg || lastMsg.date.toDateString() !== date.toDateString()) {
+        const sep = document.createElement('div');
+        sep.className = 'system-note';
+        sep.dataset.dyn = '1';
+        sep.innerHTML = `<span>${dayLabel(date)}</span>`;
+        messagesEl.appendChild(sep);
+        lastMsg = null;
+    }
+
+    const grouped = lastMsg && lastMsg.type === type && (date - lastMsg.date) < 5 * 60 * 1000;
+    if (grouped) lastMsg.el.classList.remove('last');
+
+    const wrapper = document.createElement('div');
+    wrapper.className = `message-wrapper ${type} last ${grouped ? 'grouped' : 'first'}` + (opts.quiet ? ' quiet' : '');
+    wrapper.dataset.dyn = '1';
+    wrapper.dataset.text = text;
+    wrapper.innerHTML = `
+        <div class="message-bubble">${escapeHtml(text)}</div>
+        <span class="message-time">${clock(date)}</span>
+        ${type === 'mine' ? '<span class="message-status"></span>' : ''}
+    `;
+    wrapper.addEventListener('click', () => { if (wrapper.classList.contains('failed')) deliver(wrapper, text); });
+    messagesEl.appendChild(wrapper);
+    if (type === 'mine') setState(wrapper, opts.state || 'sent');
+    lastMsg = { el: wrapper, type, date };
+
+    if (!opts.quiet) {
+        if (typingEl && !typingEl.hidden) messagesEl.appendChild(typingEl);
+        if (type === 'mine') jumpToBottom(); else stickToBottom(true);
+    }
+    return wrapper;
+}
+
+// Follow new messages only while the listener is at the bottom; otherwise offer a button.
+function nearBottom() {
+    return messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 120;
+}
+let unseen = 0;
+function stickToBottom(incoming = false) {
+    if (nearBottom()) { jumpToBottom(); return; }
+    if (incoming) { unseen++; showJump(); }
+}
+function jumpToBottom() {
+    messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: 'smooth' });
+    unseen = 0; showJump();
+}
+function showJump() {
+    jumpBtn.hidden = nearBottom() && unseen === 0;
+    jumpBtn.querySelector('span').textContent = unseen ? `${unseen} new message${unseen > 1 ? 's' : ''}` : 'Latest';
+}
+messagesEl.addEventListener('scroll', () => { if (nearBottom()) unseen = 0; showJump(); });
+jumpBtn.addEventListener('click', jumpToBottom);
 
 function escapeHtml(str) {
     return str
@@ -375,7 +524,7 @@ function showToast(msg) {
 }
 
 // ── Bootstrap ─────────────────────────────────────────────────
-window.addEventListener('load', loadChatHistory);
+window.addEventListener('load', () => loadChatHistory());
 </script>
 <script src="{{ asset('js/mm-portal.js') }}"></script>
 </body>
