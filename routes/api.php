@@ -74,6 +74,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/tickets/info', [TicketController::class, 'info']);
         Route::get('/tickets/current', [TicketController::class, 'current']);
         Route::post('/tickets/{ticketCode}/cancel', [TicketController::class, 'cancel']);
+        Route::get('/tickets/history', [TicketController::class, 'history']);
         Route::get('/tickets/status/{status}', [TicketController::class, 'getTicketsByStatus']);
         Route::post('/tickets/create', [TicketController::class, 'create'])->middleware('throttle:payments');
         Route::post('/tickets/pay-confirm', [TicketController::class, 'paymentSuccess']);

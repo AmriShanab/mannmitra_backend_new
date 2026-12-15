@@ -198,4 +198,50 @@ class ListenerTicketTest extends TestCase
         $this->assertSame(['pay_hook'], $this->gateway->refunded);
         $this->assertSame('closed', $ticket->fresh()->status);
     }
+
+    public function test_history_lists_only_the_users_finished_paid_chats_without_any_text(): void
+    {
+        $user = $this->user('anonymous');
+        $done = $this->createTicket($user);
+        $this->pay($done);
+        Sanctum::actingAs($listener = $this->user('listener'));
+        $this->postJson("/api/v1/tickets/{$done->id}/accept")->assertOk();
+        \App\Models\ListerMessages::create(['ticket_id' => $done->ticket_id, 'sender_id' => $user->id, 'message' => 'secret words']);
+        \App\Models\ListerMessages::create(['ticket_id' => $done->ticket_id, 'sender_id' => $listener->id, 'message' => 'reply']);
+        $this->postJson('/api/v1/listener/end-session', ['ticket_id' => $done->ticket_id])->assertOk();
+
+        // Refunded: nobody came.
+        Sanctum::actingAs($user);
+        $refunded = $this->createTicket($user);
+        $this->pay($refunded);
+        $this->travel(2)->hours();
+        $this->artisan('app:refund-unanswered-tickets')->assertSuccessful();
+
+        // Abandoned before paying, and a still-waiting one, must not show.
+        $abandoned = $this->createTicket($user);
+        $this->postJson("/api/v1/tickets/{$abandoned->ticket_id}/cancel")->assertOk();
+
+        $response = $this->getJson('/api/v1/tickets/history')->assertOk();
+        $rows = collect($response->json('data'));
+
+        $this->assertSame(2, $rows->count());
+        $this->assertEqualsCanonicalizing([$done->ticket_id, $refunded->ticket_id], $rows->pluck('ticket_id')->all());
+        $this->assertSame(2, $rows->firstWhere('ticket_id', $done->ticket_id)['message_count']);
+        $this->assertTrue($rows->firstWhere('ticket_id', $refunded->ticket_id)['refunded']);
+        $this->assertFalse($rows->firstWhere('ticket_id', $done->ticket_id)['refunded']);
+        $this->assertStringNotContainsString('secret words', $response->getContent());
+        $this->assertStringNotContainsString('feeling sad', $response->getContent());
+    }
+
+    public function test_history_never_shows_another_users_chats(): void
+    {
+        $owner = $this->user('anonymous');
+        $ticket = $this->createTicket($owner);
+        $this->pay($ticket);
+        $this->travel(2)->hours();
+        $this->artisan('app:refund-unanswered-tickets')->assertSuccessful();
+
+        Sanctum::actingAs($this->user('doctor'));
+        $this->getJson('/api/v1/tickets/history')->assertOk()->assertJsonCount(0, 'data');
+    }
 }

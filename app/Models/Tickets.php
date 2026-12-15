@@ -40,6 +40,11 @@ class Tickets extends Model
         return $this->belongsTo(User::class, 'listener_id');
     }
 
+    public function messages()
+    {
+        return $this->hasMany(ListerMessages::class, 'ticket_id', 'ticket_id');
+    }
+
     public function payment()
     {
         return $this->hasOne(Payments::class);

@@ -226,6 +226,30 @@ class TicketService
                 ->first();
     }
 
+    /**
+     * A user's finished listener chats, newest first: sessions that were paid for and are now
+     * closed (held, or refunded because no listener came). Carries no message text and no
+     * subject, so a list of them reveals nothing private.
+     */
+    public function history(int $userId, int $limit = 50): array
+    {
+        return Tickets::where('user_id', $userId)
+            ->where('status', 'closed')
+            ->whereNotNull('paid_at')
+            ->withCount(['messages as message_count'])
+            ->orderByDesc('created_at')
+            ->limit($limit)
+            ->get()
+            ->map(fn (Tickets $t) => [
+                'ticket_id' => $t->ticket_id,
+                'created_at' => $t->created_at,
+                'ended_at' => $t->updated_at,
+                'refunded' => $t->refunded_at !== null,
+                'message_count' => (int) $t->message_count,
+            ])
+            ->all();
+    }
+
     public function getUserTicketsByStatus($userId, $status)
     {
         $validStatuses = ['open', 'closed', 'pending_payment', 'in_progress'];

@@ -127,6 +127,11 @@ class TicketController extends Controller
         }
     }
 
+    public function history()
+    {
+        return $this->successResponse($this->ticketService->history(Auth::id()), 'Past conversations');
+    }
+
     public function getTicketsByStatus($status)
     {
         try {
